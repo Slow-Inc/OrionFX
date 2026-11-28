@@ -41,6 +41,9 @@ class BarrierSoftmax:
 
 def build(card: ModelCard, weights: bytes) -> BarrierSoftmax:
     w = json.loads(verified_weights(card, weights), parse_float=Decimal, parse_int=Decimal)
+    missing = [k for k in ("features", "intercept", "coef", "temperature") if k not in w]
+    if missing:
+        raise ValueError(f"{card.ref}: the weights lack {', '.join(missing)}")
     n = len(card.required_features)
     if w["features"] != card.required_features:
         raise ValueError(f"{card.ref}: the weights' features are not the card's")

@@ -98,6 +98,9 @@ def _candles(conn: sqlite3.Connection, m5: tuple[datetime, datetime]) -> CandleS
 
 def _record(conn: sqlite3.Connection, candles: CandleStore, session: SessionSchedule | None
             ) -> BarLog:  # fmt: skip
+    # Unbound at record time, so the recorder reads on `session` as given: the negative
+    # control's `None` stays 24/7 rather than resolving to the source's schedule.
+    assert SourceRegistry(conn).source_of(candles.dataset_version) is None
     MarketRecorder(conn, candles=candles, symbol="XAUUSD", timeframe=M5,
                    context_timeframes=[M15, H1], horizons=HORIZONS,
                    provenance=Provenance.BACKFILL, clock=lambda: END + timedelta(hours=2),

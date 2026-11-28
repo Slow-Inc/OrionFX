@@ -324,3 +324,12 @@ def test_evaluation_evidence_reads_on_the_bound_source_schedule(
     assert EvaluationEvidence(_evaluate(registry), candles, bound).session == bound
     with pytest.raises(ValueError, match="validated against"):
         EvaluationEvidence(_evaluate(registry), candles, CME_GLOBEX_GC)
+
+
+@pytest.mark.parametrize("key", ["features", "intercept", "coef", "temperature"])
+def test_weights_missing_a_key_are_refused_by_the_adapter(key: str) -> None:
+    base = json.loads(WEIGHTS)
+    del base[key]
+    weights = json.dumps(base).encode()
+    with pytest.raises(ValueError, match=key):
+        barrier_softmax.build(_card(weights), weights)

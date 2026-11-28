@@ -94,8 +94,8 @@ class MarketRecorder:
         session: SessionSchedule | None,
         techniques: Sequence[Technique] = DEFAULT_TECHNIQUES,
     ) -> None:
-        predictors = list(predictors)  # checked and kept: a generator is read once
-        if not all(isinstance(p, LoadedPredictor) for p in predictors):
+        self._predictors = list(predictors)  # checked and kept: a generator is read once
+        if not all(isinstance(p, LoadedPredictor) for p in self._predictors):
             raise Refused("the recorder takes approved models only: never an evaluation load")
         self._conn, self._candles, self._symbol = conn, candles, symbol
         self._techniques = list(techniques)
@@ -113,7 +113,6 @@ class MarketRecorder:
                 raise ValueError(f"horizon {h.timeframe.value} does not line up with "
                                  f"{timeframe.value} bars")  # fmt: skip
         self._provenance, self._clock = provenance, clock
-        self._predictors = list(predictors)
         self._account_id, self._bot_id = account_id, bot_id
         self._log = BarLog(conn, clock=clock)
         self._retry_at: datetime | None = None

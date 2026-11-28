@@ -217,6 +217,9 @@ def replay(
 ) -> ReplayResult:
     enabled = list(enabled)
     session = SourceRegistry(candles.conn).resolve_schedule(candles.dataset_version, session)
+    if isinstance(evidence, EvaluationEvidence) and evidence.session != session:
+        # One schedule for the step's snapshot and the model's transforms (#127).
+        raise ValueError("the model provider reads another session schedule than the replay")
     window = lookback(techniques)
     tfs = list(dict.fromkeys([timeframe, *context_timeframes]))
     # every bar opening in [start, end), including the last one, which only becomes

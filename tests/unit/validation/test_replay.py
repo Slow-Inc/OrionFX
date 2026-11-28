@@ -293,3 +293,21 @@ def test_a_replay_given_no_schedule_reads_a_bound_version_on_its_sources(
     monkeypatch.setattr(module, "build_feature_snapshot", spy)
     _run(conn, registry, TREND[:10])
     assert used and all(s == bound for s in used)
+
+
+def test_a_replay_refuses_a_model_provider_on_another_schedule(
+    conn: sqlite3.Connection, registry: ArtifactRegistry
+) -> None:
+    """An unbound version: replay's snapshot and the model's transforms must still read
+    one schedule, or a model is scored on session features it was not trained on."""
+    from types import SimpleNamespace
+
+    from app.validation.replay import EvaluationEvidence
+
+    # only what EvaluationEvidence reads before the run starts: the card's schema
+    model = SimpleNamespace(predictor=SimpleNamespace(card=SimpleNamespace(
+        feature_schema="m02.features.v2")))  # fmt: skip
+    store = CandleStore(conn, dataset_version="v-unbound")
+    evidence = EvaluationEvidence(model, store, None)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="schedule"):
+        _run(conn, registry, TREND[:10], evidence=evidence, session=CME_GLOBEX_GC)
