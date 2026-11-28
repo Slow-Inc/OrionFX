@@ -95,7 +95,7 @@ The token lasts one hour. Every run exchanges again.
 5. **Checkout** `ref: ${{ github.event.pull_request.head.sha }}` with `persist-credentials: false`. The default merge ref would not match the SHA being reviewed.
 6. **Fail closed.**
    - Use `set -euo pipefail` in every shell step and do not use `2>/dev/null`. A failed `gh pr diff` must fail the job; otherwise an empty diff yields a false "no findings".
-   - Set a hard `timeout-minutes` on each job and the action.
+   - Bound every run. Run the CLI under a liveness watchdog (an idle budget plus a hard cap), not a fixed per-attempt timeout, which kills big reviews that are still working. Keep a job-level `timeout-minutes` above the hard cap as a backstop. OrionFX's budgets and how to tune them: `workflow.md` → **Run budgets**.
    - Add a `concurrency` group per PR or issue.
 7. **Model.** One `opencode-go/<model>` id, set in **one place** (an env var). It must be a model the Go plan enables. Check the Console → Go page. In OrionFX the docs drifted from the workflow within a single PR.
 8. **Review output.** Submit through `POST /pulls/{n}/reviews` with `event: COMMENT` and `commit_id = head SHA`.
@@ -134,7 +134,7 @@ The planned hook enforcement is in xeno-skills #441 (`requireOpenCodeReview`).
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `429 FreeUsageLimitError … Free models work in OpenCode`, then the job hangs | A free model was used from CI | Use an `opencode-go/…` model, and set `timeout-minutes` |
+| `429 FreeUsageLimitError … Free models work in OpenCode`, then the job hangs | A free model was used from CI | Use an `opencode-go/…` model; the liveness watchdog stops the hang |
 | `App token exchange failed: 404 … not installed` | The OpenCode GitHub App is not on the repo | Step 1 |
 | `Model access is disabled` | The model is not enabled for the workspace or plan | Pick a model enabled on the Console → Go page |
 | Token exchange returns `null` | The service account's "Runs from" does not match the event (PR account used on `main`, or the reverse) | Use the account that matches the event (step 2) |
