@@ -20,7 +20,7 @@
 - #173 (#131) `816f6db`: the system backtest. It applies the seal on [start, end), resolves one session schedule, and binds an opened holdout to its protocol hash.
 - #175 (#133) `273db3b`: the autonomy loop. Only the owner certifies, Demo needs a readiness verdict, and the owner's Live champion is never touched. Its ports are unwired, so nothing promotes.
 - Outside the range, also merged: #148 (#143) `332ed44`, the OpenCode setup checklist.
-- #154, #155 and #153 merged earlier on 2026-11-28, before the handoff this session resumed from. The Validated and Gates lines below cover the six PRs merged this session.
+- #154, #155 and #153 merged earlier on 2026-11-28, before the handoff this session resumed from. The Validated lines below cover the six PRs merged this session (#148 included); the Gates lines cover its five code PRs.
 - #130, #131 and #133 were ported onto main by cherry-picking their own commits and merging that tree with `git commit-tree`, so no force-push was needed.
 
 **Validated:**

@@ -2,7 +2,7 @@
 
 - **Status:** SNAPSHOT (2026-11-29). Price and label statistics only: no model was trained or scored, and every price, label and cost statistic below stops at the seal (2023-11-28).
 - **Seal disclosure.** The importer fetches whole calendar years and stores everything by design (`scripts/histdata_import.py:16`: the seal limits what may be read afterwards). So the throwaway Colab DB also held 2023-11-28 → 2023-12-31, the first month of the unread slice. The import report's three counts (M5 rows, in closed slots, unexpected gaps) are computed over the whole import, so they include that month. They are data-quality counts, not prices, returns, labels or costs, and no other statistic read those bars. The owner decides whether this exposure matters for the unread slice. Limiting the import audit to the seal is a follow-up (#178).
-- **Pre-declared** on #132 before launch: https://github.com/Slow-Inc/OrionFX/issues/132#issuecomment-7246024741
+- **Pre-declared** on #132 before launch: https://github.com/Slow-Inc/OrionFX/issues/132#issuecomment-7246024741 (created 2026-11-28T21:26:50Z and never edited: its `updated_at` equals `created_at`). Protocol v1 itself is not hashed yet: the record sits in PR #171, pending the owner. So this is a pre-run viability result under the draft rule, not a claim under a hashed protocol.
 - **Parent:** #132 (protocol v1), PRD #120. The protocol draft and ADR 0002 are in PR #171, which awaits the owner's approval.
 
 ## What ran
@@ -11,7 +11,7 @@
 |---|---|
 | Code | main `273db3b`. #128's sources, seal and viability are reviewed and merged (#170); the code went up as a manual archive of `backend`, `scripts`, `pyproject.toml` and `uv.lock`, plus `migrations` in a second upload. It was not the reviewed #134 bundle (that one holds only `backend/app`, `pyproject.toml` and `uv.lock`), so #134's scan and binding guarantees did not apply to this run. |
 | Where | Colab CPU high-mem, session `viab`, stopped after the run. No credentials were on the VM. The balance stayed 136.05 CU. |
-| Data | HistData XAUUSD M1 refetched for 2021–2023 (2021 is warm-up only), imported as `hd-xau-v2`. The import report: M5 rows 203,413, in closed slots 492, unexpected gaps 12,359, `fits=False`. |
+| Data | HistData XAUUSD M1 refetched for 2021–2023 (2021 is warm-up only), imported as `hd-xau-v2`. The import report: M5 rows 203,413, in closed slots 492, unexpected gaps 12,359, `fits=False`. A decision point must have `session.is_open(as_of)` (`viability.py:200`), so no bar in a closed slot is a decision point. The 492 bars (0.24% of M5 rows) can still sit inside a label's path; their effect on the per-session medians is not measured. |
 | Rule (unchanged) | Era 2022-01-01 → 2023-11-28, horizon H1, k ∈ {1.0, 1.25, 1.5, 2.0}. V1: FLAT share ≤ 60%. V2: median stressed cost/d ≤ 0.10 at `STRESSED_COST` (1.07 per oz). Pick the smallest k that passes both. |
 | Output | `m04-v1-viability/viability-hd-xau-v2-273db3b.md`: the script's markdown output, committed unchanged (sha256 `ca58e7aacea42c0f55a8d849eddddbcb84dab500f7fbc90401e55b0da000003f`). The JSON output was not kept. |
 
@@ -27,6 +27,8 @@
 **Verdict: non-viable.** No k meets V2. The cheapest session is New York (median 0.2043 at k = 2.0), which still fails the 0.10 bound by about a factor of two.
 
 ## Against the provisional run (2026-11-28, unreviewed code 749d9a7)
+
+The provisional numbers are recorded in `docs/agents/handoff/HANDOFF-2026-11-28.md` §2 on branch `docs/120-handoff-2026-11-28`, not on main.
 
 - **Rows:** 41,647, the same.
 - **Medians:** 0.5243 / 0.4195 / 0.3495 / 0.2622 against 0.52 / 0.42 / 0.35 / 0.26, the same to the provisional note's rounding.
