@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from tests.support.backtest import (
@@ -347,3 +348,37 @@ def test_regime_tags_see_only_days_that_had_ended(conn: sqlite3.Connection) -> N
                             spec=_spec(bars, 12), code_sha="t", regimes=spy)  # fmt: skip
     assert r.trades and seen and all(k <= t for t, known in seen for k in known)
     assert any(known for _, known in seen)  # the day before the window had ended
+
+
+def test_a_sealed_source_is_refused_without_an_opening(conn: sqlite3.Connection) -> None:
+    """The fixture lies in protocol v1's sealed holdout: a version bound to a real source
+    is refused there unless the holdout was opened (#128), as the export and recorder are."""
+    from tests.support.seal import Opened
+
+    from app.market_data.sources import Sealed, SourceRegistry
+
+    bars = generate(Scenario.STRONG_TREND, start=T0, bars=A + 8)
+    SourceRegistry(conn).register("bt-v1", "dukascopy-xauusd")
+    with pytest.raises(Sealed):
+        _run(conn, bars, 4)
+    candles = CandleStore(conn, dataset_version="bt-v1")  # the bars are stored already
+    model = constant_model(conn, favour=Direction.UP, cutoff=T0)
+    result = run_system_backtest(candles, model=model, strategies=[Always(Direction.UP)],
+                                 spec=_spec(bars, 4), code_sha="test",
+                                 opening=Opened())  # fmt: skip
+    assert result.steps == 4
+
+
+def test_the_evaluation_loop_refuses_a_file_database(tmp_path: Path) -> None:
+    """The loop that accepts an evaluation model never runs on a file database, so it can
+    never act on a live account's journal."""
+    from app.storage.db import connect, migrate
+    from app.validation.system_backtest import _EvaluationLoop
+
+    conn = connect(tmp_path / "live.db")
+    migrate(conn)
+    try:
+        with pytest.raises(Refused, match="in-memory"):
+            _EvaluationLoop(conn, model=lambda _now, _snap: None)  # type: ignore[arg-type]
+    finally:
+        conn.close()

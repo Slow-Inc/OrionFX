@@ -92,6 +92,7 @@ from app.execution.ownership import OwnershipRegistry
 from app.learning.experience import ExperienceLog
 from app.market_data.candles import QUOTE_MAX_AGE
 from app.market_data.session import SessionSchedule
+from app.market_data.sources import HoldoutToken, SourceRegistry, require_unsealed
 from app.market_data.store import CandleStore
 from app.prediction.card import CARD_PIN
 from app.prediction.engine import EvaluationPredictor, Refused
@@ -515,6 +516,9 @@ class _EvaluationLoop(DecisionLoop):
 
     def __init__(self, conn: sqlite3.Connection, *, model: EvaluationEvidence,
                  **kw: Any) -> None:  # fmt: skip
+        # A guarantee, not a convention: never on a file database, so never a live account.
+        if any(row[2] for row in conn.execute("PRAGMA database_list")):
+            raise Refused("an evaluation loop runs only on its own in-memory database")
         super().__init__(conn, evidence=_no_live_evidence, **kw)
         self._model = model
 
@@ -792,6 +796,7 @@ def run_system_backtest(
     protocol_hash: str | None = None,
     regimes: RegimeClassifier = protocol_v1_draft,
     policy: RiskPolicy = DEFAULT_POLICY,
+    opening: HoldoutToken | None = None,
 ) -> SystemBacktestResult:
     if not isinstance(model, EvaluationPredictor):
         raise Refused("the system backtest takes only a model loaded by load_for_evaluation")
@@ -805,11 +810,15 @@ def run_system_backtest(
     guarded = _PointInTime(candles)
     tf = spec.timeframe
     known_by = spec.end + TIMEFRAME_DURATION[tf] + AVAILABILITY_SLACK
+    # The holdout seal (#128), as the export and the recorder apply it: the window steps
+    # [start, end). The lookback history before `start` is a causal input, not evaluation.
+    require_unsealed(SourceRegistry(candles.conn).source_of(candles.dataset_version),
+                     known_by, start=spec.start, opening=opening)  # fmt: skip
     history = candles.bars(spec.symbol, tf, as_of=known_by, after=spec.start - HISTORY)
     driving = [b for b in history if spec.start <= b.open_time < spec.end]
     if not driving:
         raise ValueError("no driving bar in the window")
-    opening = next((b for b in reversed(history) if b.available_at <= spec.start), None)
+    opening_bar = next((b for b in reversed(history) if b.available_at <= spec.start), None)
     days = daily_bars(history, spec.session)
     known = [d.known_at for d in days]
 
@@ -817,7 +826,7 @@ def run_system_backtest(
         return dict(regimes(t, days[: bisect.bisect_right(known, t)]))
 
     enabled = [s.manifest.strategy_id for s in strategies]
-    sim = _Sim(spec, guarded, opening, policy=policy, enabled=enabled)
+    sim = _Sim(spec, guarded, opening_bar, policy=policy, enabled=enabled)
     loop = _EvaluationLoop(
         sim.conn, model=EvaluationEvidence(model, guarded, spec.session), candles=guarded,
         symbol=spec.symbol, timeframe=tf, context_timeframes=spec.context_timeframes,
@@ -834,7 +843,7 @@ def run_system_backtest(
     baselines = {"no_trade": Baseline(summarize([]), open_at_end=0, equity_change_usd=D(0))}
     if spec.baseline_seed is not None:
         p = ledger.opens / sim.flat_steps if sim.flat_steps else 0.0
-        base = _Sim(spec, guarded, opening, policy=policy, enabled=[BASELINE_STRATEGY])
+        base = _Sim(spec, guarded, opening_bar, policy=policy, enabled=[BASELINE_STRATEGY])
         entrant = _random_entrant(base, random.Random(spec.baseline_seed), p)
         for bar in driving:
             base.step(bar, entrant)
