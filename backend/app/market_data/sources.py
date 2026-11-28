@@ -33,9 +33,10 @@ XAUUSD, kept for reference. Its prices are not tradable spot levels.
 
 `SEALED_FROM` keeps the holdout and the unread slice (protocol v1, #132) out of every
 recording, export and statistic (`require_unsealed`). Fixed on 2026-11-28 by the
-protocol's length rule (L = 30 months; certified by the agent under owner delegation),
-before any statistic read the data. The import may store bars there; nothing reads them
-until a recorded step opens the holdout.
+protocol's length rule (L = 30 months), before any statistic read the data. [PROPOSED]:
+protocol v1 is a draft until its hashed record lands (#132, ADR 0002). The seal only
+refuses, so enforcing the draft dates early is safe. The import may store bars there;
+nothing reads them until a recorded step opens the holdout.
 """
 
 import sqlite3

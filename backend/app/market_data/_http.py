@@ -7,6 +7,7 @@
   like a 5xx.
 """
 
+import http.client
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -46,8 +47,8 @@ def http_request(
             return r.status, r.read(cap + 1)
     except urllib.error.HTTPError as e:
         return e.code, b""
-    except (urllib.error.URLError, TimeoutError, OSError):
-        return 0, b""
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException):
+        return 0, b""  # no usable answer (refused, timed out, malformed): retry later
 
 
 def write_atomic(path: Path, body: bytes) -> None:
