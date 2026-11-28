@@ -5,7 +5,7 @@ records how it was made, and leak checks before anything fits."""
 import ast
 import json
 import math
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -243,7 +243,34 @@ def test_a_perfect_climatology_gives_no_skill_rather_than_a_crash() -> None:
 def test_the_boosters_are_fitted_with_the_uniqueness_weights(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Uniform weights instead of uniqueness give other boosters: the weights reach LightGBM."""
-    monkeypatch.setattr(trainer, "uniqueness", lambda start, end: np.ones(len(start)))
-    flat = train(training_rows.rows(), TINY, dataset_ref=D_REF, code_commit="test")
-    assert flat.weights != _trained().weights
+    """The fit and early-stop datasets LightGBM gets carry the uniqueness weights."""
+    seen: list[object] = []
+    real = trainer.lgb.Dataset
+
+    def spy(*a: object, **k: object) -> object:
+        seen.append(k.get("weight"))
+        return real(*a, **k)
+
+    monkeypatch.setattr(trainer.lgb, "Dataset", spy)
+    train(training_rows.rows(), TINY, dataset_ref=D_REF, code_commit="test")
+    tr = examples(training_rows.rows(), TINY, "train")
+    fit, stop = trainer._inner_split(tr, TINY.inner_validation_fraction)
+    expected = [uniqueness(fit.start, fit.end), uniqueness(stop.start, stop.end)]
+    assert len(seen) == 2 * len(TINY.seeds)  # fit and early-stop, once per seed
+    for i, w in enumerate(seen):
+        assert isinstance(w, np.ndarray) and np.array_equal(w, expected[i % 2])
+
+
+def test_the_cutoff_counts_only_labels_the_model_read() -> None:
+    """A row skipped for a missing feature was never read, so its label cannot move the cutoff."""
+    rows = training_rows.rows()
+    skipped = next(r for r in reversed(rows) if training_rows.part(r) == "validation")
+    skipped["features"] = {FEATURES[0]: None, FEATURES[1]: "0.0"}
+    skipped["barrier_labels"]["H1x1"]["available_at"] = "2030-01-01T00:00:00+00:00"
+    model = train(rows, TINY, dataset_ref=D_REF, code_commit="test")
+    assert model.training_cutoff < datetime(2030, 1, 1, tzinfo=UTC)
+
+
+def test_the_class_prior_is_weighted_when_weights_are_given() -> None:
+    prior = class_prior(np.array([0, 1]), np.array([3.0, 1.0]))
+    assert np.allclose(prior, [0.75, 0.25, 0.0])

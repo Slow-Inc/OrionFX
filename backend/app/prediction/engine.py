@@ -135,7 +135,8 @@ def load_model(
         raise Refused(str(exc)) from None
     if adapter is not None:
         built = _build(code, *adapter, module)
-    elif inspect.signature(code.build).parameters:  # a reviewed adapter: build(card, weights)
+    elif any(p.default is p.empty for p in inspect.signature(code.build).parameters.values()):
+        # a reviewed adapter: build(card, weights)
         raise Refused(f"{module} builds from a card and weights: pass its card and weights")
     else:
         built = code.build()

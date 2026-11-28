@@ -325,9 +325,12 @@ def train(
     # Weighted as the temperature was fitted. In-sample for that one parameter: the slice
     # that fitted T also scores it, so this is the fit's quality, not an out-of-sample claim.
     report = fold_report(adapter.calibrate(cal_probs, temperature), cal.y, prior, w_cal)
+    # The labels the model read: the rows `examples` kept (in the fold, labelled, every
+    # feature set). A skipped row's label was never seen, so it cannot move the cutoff.
     cutoff = max(datetime.fromisoformat(r["barrier_labels"][config.label]["available_at"])
                  for r in rows if (_in_part(r, "train", fold) or _in_part(r, "validation", fold))
-                 and r["barrier_labels"].get(config.label) is not None)  # fmt: skip
+                 and r["barrier_labels"].get(config.label) is not None
+                 and None not in (r["features"].get(k) for k in config.features))  # fmt: skip
     record = TrainingRecord(dataset_ref=dataset_ref, fold=fold, config_hash=adapter.config_hash(
         config.as_json), seeds=config.seeds, libraries={"lightgbm": lgb.__version__,
         "numpy": np.__version__}, code_commit=code_commit)  # fmt: skip
@@ -340,7 +343,7 @@ def train(
         "boosters": [{"seed": s, "sha256": sha256_ref(t.encode()), "model": t}
                      for s, t in zip(config.seeds, texts, strict=True)],
     }  # fmt: skip
-    both = np.concatenate([tr.x, cal.x])
+    both = np.concatenate([fit.x, stop.x, cal.x])  # the rows fitted, early-stopped, calibrated
     return TrainedModel(
         config=config,
         weights=canonical_json(bundle),

@@ -55,11 +55,6 @@ def _skill(b: float, base: float) -> float:
     return float("nan") if base == 0 else 1.0 - b / base
 
 
-def brier_skill(p: Probs, y: Labels, prior: Probs, w: Weights = None) -> float:
-    """1 - Brier(p) / Brier(climatology); `prior` from the training fold."""
-    return _skill(brier(p, y, w), brier(np.tile(prior, (len(y), 1)), y, w))
-
-
 @dataclass(frozen=True, slots=True)
 class ReliabilityBin:
     cls: int
@@ -106,7 +101,9 @@ class FoldReport:
 def fold_report(
     p: Probs, y: Labels, train_prior: Probs, w: Weights = None, *, ece: EceEstimator = binned_ece
 ) -> FoldReport:
-    """One fold's metrics against the training fold's climatology."""
+    """One fold's metrics against the training fold's climatology. `w` weights the Brier
+    scores, the log loss and `n_eff`; `ece` and `reliability` are unweighted counts of
+    rows per bin."""
     b, base = brier(p, y, w), brier(np.tile(train_prior, (len(y), 1)), y, w)
     return FoldReport(
         n=len(y), n_eff=float(_w(y, w).sum()), brier=b, baseline_brier=base,
