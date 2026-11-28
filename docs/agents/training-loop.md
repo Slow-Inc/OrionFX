@@ -393,7 +393,7 @@ All four were open before #127; each is now **[built]** in #127 (branch `feat/12
 
 ## 12. The autonomous champion/candidate loop (#133)
 
-**Status:** [built] on `feat/133-autonomous-loop`. It is unmerged, and this is a risk path (promotion, approval, the live forecast), so it needs an independent review before merge. Modules: `app/learning/autonomy.py` (the loop), `app/runtime/autonomy.py` (the runtime wiring), `app/learning/lifecycle.py` (the system actor), migration `0017_learning_autonomy.sql`. Tests: `tests/unit/learning/test_autonomy.py`, `tests/unit/learning/test_lifecycle_system.py`, `tests/integration/test_autonomy_runtime.py`. It is not wired into `serve` yet: that waits on the MT5 adapter (#17), like the recorder.
+**Status:** [built #133]. A risk path (promotion, approval, the live forecast), so it needs an independent review before merge. **Nothing promotes today:** the `ClaimLedger` and `ModelArtifacts` ports are not wired to #132's run log, and a promotion needs a certified protocol. Who may certify one for Shadow/Demo is ADR 0002, pending the owner's approval (PR #171). Modules: `app/learning/autonomy.py` (the loop), `app/runtime/autonomy.py` (the runtime wiring), `app/learning/lifecycle.py` (the system actor), migration `0017_learning_autonomy.sql`. Tests: `tests/unit/learning/test_autonomy.py`, `tests/unit/learning/test_lifecycle_system.py`, `tests/integration/test_autonomy_runtime.py`. It is not wired into `serve` yet: that waits on the MT5 adapter (#17), like the recorder.
 
 **SHADOW and DEMO only.** Every step acts as `SYSTEM_ACTOR` (`m07.autonomy`).
 - The loop refuses any account mode outside SHADOW/DEMO. The mode is read through an injected reader, because `TradingConfig` cannot say LIVE today.
