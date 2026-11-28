@@ -65,6 +65,7 @@ from app.learning.bars import BarLog, Provenance
 from app.learning.evaluation import binned_ece, brier, class_prior
 from app.learning.labels import Outcome, prediction_labels
 from app.learning.lifecycle import (
+    OWNER_ACTOR,
     SYSTEM_ACTOR,
     SYSTEM_MODES,
     LifecycleRefused,
@@ -93,6 +94,12 @@ class AutonomyRefused(Exception):
 # --- ports -----------------------------------------------------------------------------------
 
 
+CERTIFIERS: frozenset[str] = frozenset({OWNER_ACTOR})
+"""Who may certify a protocol this loop acts on. ADR 0001, in force: the owner. ADR 0002
+(PR #171) would add the agent under the owner's delegation; this set changes only through a
+reviewed PR after the owner approves that ADR."""
+
+
 @dataclass(frozen=True)
 class CertifiedProtocol:
     certified_by: str
@@ -118,7 +125,7 @@ class Check:
 
 
 class ClaimLedger(Protocol):
-    """A port onto #132's run log (`RunLog`, unmerged). `RunLog.protocol` and
+    """A port onto #132's run log (`app/validation/runlog.py`, on main; not wired here yet). `RunLog.protocol` and
     `holdout_consumed` map directly; `RunLog` records neither the holdout's verdict nor
     which config it was opened for, so `claim` needs that once it lands, and
     `spot_parity` needs the spot feed (#17)."""
@@ -191,8 +198,9 @@ class PromotionPolicy:
     ) -> "PromotionPolicy":
         if protocol is None:
             raise AutonomyRefused(f"PROTOCOL_UNREGISTERED:{protocol_hash}")
-        if not protocol.certified_by.strip():
-            raise AutonomyRefused(f"PROTOCOL_UNCERTIFIED:{protocol_hash}")
+        if protocol.certified_by not in CERTIFIERS:
+            raise AutonomyRefused(f"PROTOCOL_UNCERTIFIED:{protocol_hash}:"
+                                  f"certified by {protocol.certified_by!r}")  # fmt: skip
         parsed: dict[str, Any] = {"protocol_hash": protocol_hash,
                                   "certified_by": protocol.certified_by}  # fmt: skip
         bad = []
@@ -533,7 +541,10 @@ class Autonomy:
         now = self._clock()
         done = self._monitor(policy, mode, now)
         for s in self.shadowing():
-            done += self._judge(policy, s, mode, now)
+            try:
+                done += self._judge(policy, s, mode, now)
+            except LifecycleRefused as exc:  # one refused judgment never stops the pass
+                done.append(self._end(s, Action.REJECT, mode, [f"LIFECYCLE_REFUSED:{exc}"], {}))
         return done
 
     def _judge(self, policy: PromotionPolicy, s: Shadowing, mode: Mode,
@@ -561,11 +572,13 @@ class Autonomy:
         gain = score.gain
         if gain is None or gain < float(policy.min_brier_gain):
             reasons.append("DOES_NOT_BEAT_THE_CHAMPION")
+        before = None if champion is None else self._life.registry.eligibility(
+            "model", subject_ref(self._model_id, champion))  # fmt: skip
+        if before is not None and Mode.LIVE in before.approved_modes:
+            reasons.append("CHAMPION_IS_OWNER_LIVE")  # the owner's: never replaced (ADR 0001)
         if reasons:
             return [self._end(s, Action.REJECT, mode, reasons, score.metrics())]
         refs = s.admitted.evidence_refs
-        before = None if champion is None else self._life.registry.eligibility(
-            "model", subject_ref(self._model_id, champion))  # fmt: skip
         with transaction(self._conn):
             self._life.promote(self._model_id, s.version, modes=list(policy.modes),
                                evidence_refs=refs, policy_ref=policy.ref,

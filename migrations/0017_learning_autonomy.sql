@@ -1,5 +1,5 @@
 -- M07 autonomous champion/candidate loop (#133, PRD #120 slice 6, ADR 0001).
--- (0017: 0014 and 0015 are taken on the #128 branch, 0016 on the #132 branch.)
+-- (0017: after 0014-0015 from #128 and 0016 from #132, all on main.)
 --
 -- 1. The champion-pointer log gains WITHDRAW (rollback to no model: M05 waits) and RENEW
 --    (a healthy champion's approval extended). SQLite cannot alter a CHECK, so the table

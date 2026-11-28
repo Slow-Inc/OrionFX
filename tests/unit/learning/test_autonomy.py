@@ -92,9 +92,7 @@ VALUES = {
 @dataclass
 class Ledger:
     protocols: dict[str, CertifiedProtocol] = field(
-        default_factory=lambda: {
-            HASH: CertifiedProtocol("agent under owner delegation, 2026-11-28", VALUES)
-        }
+        default_factory=lambda: {HASH: CertifiedProtocol(OWNER_ACTOR, VALUES)}
     )
     consumed: set[str] = field(default_factory=lambda: {HASH})
     claims: dict[str, Claim] = field(
@@ -254,14 +252,14 @@ def test_a_missing_or_unparseable_number_refuses_the_whole_policy(
     if value is not None:
         values[name] = value
     with pytest.raises(AutonomyRefused, match=f"POLICY_INCOMPLETE:{name}"):
-        PromotionPolicy.from_protocol(HASH, CertifiedProtocol("agent", values))
+        PromotionPolicy.from_protocol(HASH, CertifiedProtocol(OWNER_ACTOR, values))
 
 
 @pytest.mark.parametrize("modes", ["SHADOW,DEMO,LIVE", "LIVE", "DEMO,live"])
 def test_the_policy_never_names_live(modes: str) -> None:
     with pytest.raises(AutonomyRefused, match="POLICY"):
         PromotionPolicy.from_protocol(HASH, CertifiedProtocol(
-            "agent", {**VALUES, "autonomy.modes": modes}))  # fmt: skip
+            OWNER_ACTOR, {**VALUES, "autonomy.modes": modes}))  # fmt: skip
 
 
 def test_an_unhashed_or_uncertified_protocol_refuses_everything(w: World) -> None:
@@ -343,7 +341,7 @@ def test_a_label_version_or_feature_schema_mismatch_is_refused(
 
 
 def test_the_policy_label_version_must_be_the_current_one(w: World) -> None:
-    w.ledger.protocols[HASH] = CertifiedProtocol("agent", {
+    w.ledger.protocols[HASH] = CertifiedProtocol(OWNER_ACTOR, {
         **VALUES, "autonomy.label_version": "m07.labels.tb.v9"})  # fmt: skip
     w.candidate("2", label_version="m07.labels.tb.v9")
     assert w.loop.submit("2", protocol_hash=HASH, mode=Mode.DEMO) == ["LABEL_VERSION_MISMATCH"]
@@ -463,7 +461,7 @@ def test_a_changed_protocol_refuses_the_promotion(w: World) -> None:
     under. A new protocol version is a new hash; the candidate's claim was under the old."""
     _admitted(w)
     w.predict("2", T0, 400, SHARP)
-    w.ledger.protocols[OTHER_HASH] = CertifiedProtocol("agent", VALUES)
+    w.ledger.protocols[OTHER_HASH] = CertifiedProtocol(OWNER_ACTOR, VALUES)
     w.now = T0 + 90 * DAY
     [rejected] = w.autonomy(OTHER_HASH).step(mode=Mode.DEMO)
     assert rejected.action is Action.REJECT and "PROTOCOL_CHANGED" in rejected.reasons
@@ -791,3 +789,31 @@ def test_llm_output_and_m06_are_out_of_the_promotion_path(module: object) -> Non
     loaded = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                             check=True).stdout.split()  # fmt: skip
     assert [m for m in loaded if m.startswith(NEVER_LOADED)] == []
+
+
+def test_a_protocol_the_owner_did_not_certify_is_refused(w: World) -> None:
+    """ADR 0001: the owner certifies the policy. An agent certifier (ADR 0002) is refused
+    until the owner approves that ADR, which changes `CERTIFIERS` through review."""
+    w.candidate("2")
+    w.ledger.protocols[HASH] = CertifiedProtocol("agent under owner delegation, 2026-11-28",
+                                                 VALUES)  # fmt: skip
+    with pytest.raises(AutonomyRefused, match="PROTOCOL_UNCERTIFIED"):
+        w.loop.submit("2", protocol_hash=HASH, mode=Mode.DEMO)
+
+
+def test_a_winner_against_the_owners_live_champion_is_rejected_not_wedged(w: World) -> None:
+    """The lifecycle refuses to replace an owner's Live champion. The loop records that as
+    a rejection and moves on, instead of failing every pass from then on."""
+    w.candidate("1", supported_modes=[Mode.SHADOW, Mode.DEMO, Mode.LIVE])
+    w.life.promote(MODEL, "1", modes=[Mode.DEMO, Mode.LIVE], evidence_refs=["x02:run:old"],
+                   policy_ref="p", approved_by=OWNER_ACTOR, approval_ref="owner",
+                   live_qualification_ref=LIVE_REF)  # fmt: skip
+    _admitted(w)
+    w.predict("1", T0, 400, CLIMATE)
+    w.predict("2", T0, 400, SHARP)
+    w.now = T0 + 90 * DAY
+    [rejected] = w.loop.step(mode=Mode.DEMO)
+    assert rejected.action is Action.REJECT and "CHAMPION_IS_OWNER_LIVE" in rejected.reasons
+    assert w.life.champion(MODEL) == "1"
+    assert w.loop.shadowing() == []
+    assert w.loop.step(mode=Mode.DEMO) == []  # the next pass runs clean

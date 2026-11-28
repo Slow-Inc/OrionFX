@@ -64,7 +64,7 @@ class Live(World):
                           policy_ref="p", approved_by=OWNER_ACTOR,
                           approval_ref="owner")  # fmt: skip
         self.ledger.protocols[HASH] = CertifiedProtocol(
-            "agent", {**VALUES, "autonomy.feature_schema": FEATURE_SCHEMA}
+            OWNER_ACTOR, {**VALUES, "autonomy.feature_schema": FEATURE_SCHEMA}
         )
         self.ledger.parity[(HASH, f"{MODEL}@2")] = Check(True, "x02:run:parity-2")
         assert self.loop.submit("2", protocol_hash=HASH, mode=self.mode) == []

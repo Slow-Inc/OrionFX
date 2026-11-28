@@ -400,7 +400,7 @@ All four were open before #127; each is now **[built]** in #127 (branch `feat/12
 - The lifecycle refuses LIVE to the system actor. The system actor never replaces, restores, renews or withdraws an approval that names LIVE: the owner's Live champion is out of its reach.
 - The loop never mints `x02:live-qualification:` and never saves a `ReadinessPolicy` (ADR 0002 Decision 2). Its policy ref is `protocol:<hash>`.
 
-**Ports** (so #132's machinery can be wired when it lands; the branch does not merge it):
+**Ports** onto #132's run log (`validation/runlog.py`, on main), not wired yet. **Who may certify:** `CERTIFIERS`, the owner only (ADR 0001); a protocol certified by anyone else is refused (`PROTOCOL_UNCERTIFIED`). ADR 0002 (PR #171) would add the agent, through a reviewed change after the owner approves it. **A winner against the owner's Live champion** is rejected (`CHAMPION_IS_OWNER_LIVE`), and a refused judgment never stops the pass.
 - `ClaimLedger`:
   - `certified(hash)`, the registered, hash-verified protocol (`RunLog.protocol`) with its `certified_by` and its named values;
   - `holdout_consumed(hash)` (`RunLog.holdout_consumed`);
