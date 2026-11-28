@@ -2,23 +2,27 @@
 fixture with a daily break and a weekend.
 
 bars -> CandleStore -> MarketRecorder BACKFILL (session=) -> BarLog labels -> export_dataset
--> train (train split) and calibrate (validation split) -> native artifact + card with a
-training cutoff -> register -> evaluation load -> model-backed evidence -> replay(session=)
-on the test split (the holdout) -> EvidenceStore.record_run and evaluate.
+(one walk-forward fold plus a sealed holdout) -> train on the fold's train window and
+calibrate on its test window -> native artifact + card with a training cutoff -> register
+-> evaluation load -> model-backed evidence -> replay(session=) on the holdout ->
+EvidenceStore.record_run and evaluate.
 
 Stubs and shortcuts, each deliberate:
 - The import link is stubbed until #128: bars are written to the CandleStore directly.
 - The fixture's library is the default one cut to the techniques the chain reads
   (`tracer.TECHNIQUES`), and M5 is stored only from the train split on, while M15/H1
-  history starts a week earlier, so H1 ADX (85 bars) is warm. Recording every M5 bar of
-  that week with the full library cost ~45 s.
+  history starts on the Sunday open, about 3.6 days earlier, so H1 ADX (85 bars) is warm
+  by the test fold. Recording every M5 bar of that week with the full library cost ~45 s.
 - The negative control runs the same chain on a few hours of M5 around the daily break.
 - Two models run the same chain on the same recorded and exported data: the tracer's
   three-class softmax on two M04 transforms (`tracer.train`, adapter `barrier_softmax`),
   and the M04 LightGBM trainer (#130, adapter `lightgbm_native`) with a tiny config, so
   the fixture's few hundred train rows can split.
-- The train split runs from a falling trend leg into the first hours of a rising one
-  (#130): trees cannot score a regime they never saw, so one leg is not enough for them.
+- The fold plan (#130): train starts inside a rising leg and ends before the Monday turn,
+  so trees see both legs; validation, the calibration slice, spans that turn, because a
+  one-class slice puts the temperature on its search edge, which the trainer refuses.
+  Starting train later than the leg's start also keeps one clean feature from tripping
+  the leak canary (`LEAK_SKILL`).
 """
 
 import functools
@@ -45,6 +49,7 @@ from app.learning.lifecycle import DatasetStore, ModelLifecycle, Split
 from app.learning.trainer import ADAPTER_MODULE, LightGBMConfig
 from app.learning.trainer import train as train_lightgbm
 from app.market_data.session import XAUUSD_NY_1700, SessionSchedule
+from app.market_data.sources import SourceRegistry
 from app.market_data.store import CandleStore
 from app.prediction.card import ModelCard
 from app.prediction.engine import load_for_evaluation
@@ -59,11 +64,17 @@ from app.validation.replay import CostModel, EvaluationEvidence, ReplayResult, r
 D = Decimal
 U = UTC
 HISTORY_FROM = datetime(2026, 1, 4, 23, tzinfo=U)  # Sunday 18:00 New York: the week opens
-TRAIN = Split(name="train", start=datetime(2026, 1, 9, 8, tzinfo=U),
-              end=datetime(2026, 1, 12, 14, tzinfo=U))  # spans the weekend  # fmt: skip
-VALIDATION = Split(name="validation", start=TRAIN.end, end=datetime(2026, 1, 12, 21, tzinfo=U))
-TEST = Split(name="holdout", start=VALIDATION.end, end=datetime(2026, 1, 13, 14, tzinfo=U))
-"""The test fold: it spans the daily break of Monday 17:00-18:00 New York."""
+EMBARGO = timedelta(hours=1)
+"""At least the longest horizon (export rule (a))."""
+TRAIN = Split(name="train", start=datetime(2026, 1, 8, 14, tzinfo=U),
+              end=datetime(2026, 1, 12, 1, tzinfo=U))  # spans the weekend  # fmt: skip
+VALIDATION = Split(name="validation", start=TRAIN.end + EMBARGO,
+                   end=datetime(2026, 1, 12, 20, tzinfo=U))  # fmt: skip
+"""The one fold's test window: the calibration slice."""
+TEST = Split(name="holdout", start=VALIDATION.end + EMBARGO,
+             end=datetime(2026, 1, 13, 14, tzinfo=U))  # fmt: skip
+"""The sealed holdout, replayed as the test fold: it spans the daily break of Monday
+17:00-18:00 New York."""
 END = TEST.end
 WEEKEND_REOPEN = datetime(2026, 1, 11, 23, tzinfo=U)
 BREAK_REOPEN = datetime(2026, 1, 12, 23, tzinfo=U)
@@ -102,6 +113,9 @@ def _candles(conn: sqlite3.Connection, m5: tuple[datetime, datetime]) -> CandleS
 
 def _record(conn: sqlite3.Connection, candles: CandleStore, session: SessionSchedule | None
             ) -> BarLog:  # fmt: skip
+    # Unbound at record time, so the recorder reads on `session` as given: the negative
+    # control's `None` stays 24/7 rather than resolving to the source's schedule.
+    assert SourceRegistry(conn).source_of(candles.dataset_version) is None
     MarketRecorder(conn, candles=candles, symbol="XAUUSD", timeframe=M5,
                    context_timeframes=[M15, H1], horizons=HORIZONS,
                    provenance=Provenance.BACKFILL, clock=lambda: END + timedelta(hours=2),
@@ -125,11 +139,19 @@ def _assert_features_usable(log: BarLog) -> None:
 
 def _export(conn: sqlite3.Connection, out: Path, session: SessionSchedule | None
             ) -> list[dict[str, Any]]:  # fmt: skip
+    # A version recorded outside `import_history` is bound to its source before export.
+    SourceRegistry(conn).register("tracer-v1", "dukascopy")
     manifest = export_dataset(conn, symbol="XAUUSD", timeframe=M5, horizons=HORIZONS,
-                              dataset_version="tracer-v1", window_start=TRAIN.start,
-                              window_end=END, splits=[TRAIN, VALIDATION, TEST],
-                              dataset_id="tracer", version="1", out=out, transforms=True,
+                              dataset_versions=["tracer-v1"], window_start=TRAIN.start,
+                              window_end=END, train=TRAIN.end - TRAIN.start,
+                              test=VALIDATION.end - VALIDATION.start, embargo=EMBARGO,
+                              holdout=TEST.end - TEST.start, dataset_id="tracer",
+                              version="1", out=out, transforms=True,
                               session=session)  # fmt: skip
+    assert [(f.train_start, f.train_end, f.test_start, f.test_end) for f in manifest.folds] == [
+        (TRAIN.start, TRAIN.end, VALIDATION.start, VALIDATION.end)
+    ]
+    assert (manifest.splits[-1].start, manifest.splits[-1].end) == (TEST.start, TEST.end)
     data = out.read_bytes()
     assert manifest.content_hash == sha256_ref(data)
     return [json.loads(line) for line in data.decode("utf-8").splitlines()]
@@ -271,10 +293,9 @@ def test_the_card_is_trained_before_the_test_fold_and_calibrated_on_later_data(
 ) -> None:
     card = chain.card
     assert card.training_cutoff is not None
-    first_test_bar = TEST.start + timedelta(minutes=5)
-    assert VALIDATION.end - timedelta(hours=1) < card.training_cutoff < first_test_bar
+    assert VALIDATION.end - timedelta(hours=1) < card.training_cutoff < TEST.start
     assert card.calibrated and card.skill > 0
-    assert {r["split"] for r in chain.rows} == {"train", "validation", "holdout"}
+    assert {r["split"] for r in chain.rows} == {"development", "holdout"}
 
 
 def test_the_session_aware_replay_lets_the_strategy_propose(chain: Chain) -> None:

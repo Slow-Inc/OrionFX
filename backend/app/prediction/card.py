@@ -50,6 +50,9 @@ class TrainingRecord(ContractModel):
 
     dataset_ref: str = Field(min_length=1)
     """The exported dataset (`dataset_id@version`) it was trained and calibrated on."""
+    fold: int = Field(ge=0)
+    """The walk-forward fold of that dataset: trained on its train window, calibrated on
+    its test window."""
     config_hash: Sha256Ref
     """sha256 of the canonical JSON of the training config."""
     seeds: list[int] = Field(min_length=1)
@@ -136,7 +139,9 @@ class ModelCard(ContractModel):
 
     @property
     def content_hash(self) -> str:
-        """sha256 of the card's canonical JSON."""
+        """sha256 of the card's canonical JSON, every field included: a field added to
+        `ModelCard` later changes the pin of every adapter card, so those cards must be
+        re-registered as new versions (a registered version is immutable)."""
         return sha256_ref(canonical_json(self.model_dump(mode="json")))
 
 

@@ -79,7 +79,7 @@ def test_a_model_that_is_confidently_wrong_on_the_calibration_slice_is_refused()
 def test_the_training_cutoff_is_the_latest_label_read_in_train_or_validation() -> None:
     rows = training_rows.rows()
     known = [datetime.fromisoformat(r["barrier_labels"]["H1x1"]["available_at"]) for r in rows
-             if r["split"] in ("train", "validation")]  # fmt: skip
+             if training_rows.part(r) in ("train", "validation")]  # fmt: skip
     assert _trained().training_cutoff == max(known)
 
 
@@ -92,7 +92,7 @@ def test_nothing_after_the_validation_split_is_read() -> None:
     """Trailing only: rewriting every holdout row (labels and features) changes nothing."""
     rows = training_rows.rows()
     for r in rows:
-        if r["split"] == "holdout":
+        if training_rows.part(r) == "holdout":
             r["features"] = {k: "9.0" for k in FEATURES}
             r["barrier_labels"]["H1x1"]["outcome"] = "UP"
     model = train(rows, TINY, dataset_ref=D_REF, code_commit="test")
@@ -182,3 +182,23 @@ def test_no_pickle_anywhere_in_training_or_loading() -> None:
                   for k in n.keywords if k.arg}  # fmt: skip
         assert not imported & banned_modules, module.__name__
         assert not names & banned_names, module.__name__
+
+
+def test_only_the_chosen_folds_rows_are_read() -> None:
+    """Walk-forward export (#128): a row trains or calibrates only in the folds it lists.
+    Rows of another fold, and development rows in no fold (purged), change nothing."""
+    rows = training_rows.rows()
+    noise = [{**r, "folds": {"train": [1], "test": [1]},
+              "features": {k: "9.0" for k in FEATURES}} for r in rows[:500]]  # fmt: skip
+    model = train([*rows, *noise], TINY, dataset_ref=D_REF, code_commit="test")
+    assert model.weights == _trained().weights
+    with pytest.raises(ValueError, match="train and validation rows"):
+        train(rows, TINY, fold=1, dataset_ref=D_REF, code_commit="test")
+
+
+def test_the_card_records_the_fold_it_was_trained_on() -> None:
+    assert _trained().card(model_id="m", model_version="1", evidence_refs=["e"]).training.fold == 0
+    moved = [{**r, "folds": {k: [1] if v else [] for k, v in r["folds"].items()}}
+             for r in training_rows.rows()]  # fmt: skip
+    model = train(moved, TINY, fold=1, dataset_ref=D_REF, code_commit="test")
+    assert model.card(model_id="m", model_version="1", evidence_refs=["e"]).training.fold == 1

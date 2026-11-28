@@ -1,7 +1,8 @@
 """Synthetic export rows for the M04 trainer's unit tests (#130). A support module.
 
-Rows look like `export_dataset(..., transforms=True)` output: one per M5 bar, split by
-time into train, validation and holdout, with two M04 transform features and an H1
+Rows look like `export_dataset(..., transforms=True)` output: one per M5 bar, in time
+order: fold 0's train window, fold 0's test window (the calibration slice), then the
+sealed holdout (`split` "holdout", no folds), with two M04 transform features and an H1
 triple-barrier label. `H1.close_sma_atr` drives P(UP) - P(DOWN); `M15.close_sma_atr` is
 noise. Labels resolve 5-60 minutes after the bar, so they overlap. Fixture data only.
 """
@@ -21,6 +22,21 @@ T0 = datetime(2026, 2, 2, tzinfo=UTC)
 DATASET_REF = "synthetic@1"
 FEATURES = ["H1.close_sma_atr", "M15.close_sma_atr"]
 SPLITS = (("train", 3000), ("validation", 1000), ("holdout", 1000))
+"""The trainer's parts in time order: fold 0's train, fold 0's test, the holdout."""
+_EXPORT = {
+    "train": ("development", {"train": [0], "test": []}),
+    "validation": ("development", {"train": [], "test": [0]}),
+    "holdout": ("holdout", {"train": [], "test": []}),
+}
+
+
+def part(row: dict[str, Any]) -> str:
+    """The trainer part (`SPLITS`) of a row, for fold 0."""
+    if row["split"] == "holdout":
+        return "holdout"
+    return "train" if 0 in row["folds"]["train"] else "validation"
+
+
 TINY = LightGBMConfig(features=FEATURES, horizon=Timeframe.H1, horizon_bars=1, seeds=[1, 2, 3],
                       num_leaves=4, max_depth=3, min_data_in_leaf=20, learning_rate=0.1,
                       num_boost_round=200, early_stopping_rounds=10, lambda_l2=1.0)  # fmt: skip
@@ -41,7 +57,8 @@ def rows(seed: int = 130) -> list[dict[str, Any]]:
             u = rng.random()
             outcome = "FLAT" if u < flat else ("UP" if u < flat + (1 - flat) * up else "DOWN")
             out.append({
-                "split": split, "as_of": as_of.isoformat(), "feature_schema": TRANSFORM_SCHEMA,
+                "split": _EXPORT[split][0], "folds": _EXPORT[split][1],
+                "as_of": as_of.isoformat(), "feature_schema": TRANSFORM_SCHEMA,
                 "features": {FEATURES[0]: f"{x1:.6f}", FEATURES[1]: f"{x2:.6f}"},
                 "barrier_labels": {"H1x1": {
                     "label_version": LABEL_VERSION, "outcome": outcome,
