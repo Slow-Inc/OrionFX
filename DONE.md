@@ -28,7 +28,7 @@
 - OpenCode reached 0 blocker / 0 major at each merged head.
 - An independent subagent ran code-review, scrutinize and security-review at each final head. Every major it raised was fixed with a test that failed before the fix, or was withdrawn with evidence.
 
-**Research:** protocol v1's §6 pre-run viability was rerun from reviewed code (main `273db3b`, Colab). It is **NON-VIABLE**, with numbers identical to the provisional run: median stressed cost/d at k = 1.0, 1.25, 1.5 and 2.0 is 0.52, 0.42, 0.35 and 0.26, against a bound of 0.10. v1 did not meet its targets. v2 options are proposals only. See `docs/research/2026-11-29-m04-v1-viability-rerun.md`.
+**Research:** protocol v1's §6 pre-run viability was rerun on Colab from a manual copy of main `273db3b` (reviewed code; the copy was not the scanned #134 bundle), under the draft v1 rule pending #171. It is **NON-VIABLE**, with numbers identical to the provisional run: median stressed cost/d at k = 1.0, 1.25, 1.5 and 2.0 is 0.52, 0.42, 0.35 and 0.26, against a bound of 0.10. v1 did not meet its targets. v2 options are proposals only. See `docs/research/2026-11-29-m04-v1-viability-rerun.md`.
 
 **Open:**
 - **Owner decisions:** #171 (protocol v1 and ADR 0002 delegation; the agent does not merge it), #150, `.env`.

@@ -11,8 +11,8 @@
 |---|---|
 | Code | main `273db3b`. #128's sources, seal and viability are reviewed and merged (#170); the code went up as a manual archive of `backend`, `scripts`, `pyproject.toml` and `uv.lock`, plus `migrations` in a second upload. It was not the reviewed #134 bundle (that one holds only `backend/app`, `pyproject.toml` and `uv.lock`), so #134's scan and binding guarantees did not apply to this run. |
 | Where | Colab CPU high-mem, session `viab`, stopped after the run. No credentials were on the VM. The balance stayed 136.05 CU. |
-| Data | HistData XAUUSD M1 refetched for 2021–2023 (2021 is warm-up only), imported as `hd-xau-v2`. The import report: M5 rows 203,413, in closed slots 492, unexpected gaps 12,359, `fits=False`. A decision point must have `session.is_open(as_of)` (`viability.py:200`), so no bar in a closed slot is a decision point. The 492 bars (0.24% of M5 rows) can still sit inside a label's path; their effect on the per-session medians is not measured. |
-| Rule (unchanged) | Era 2022-01-01 → 2023-11-28, horizon H1, k ∈ {1.0, 1.25, 1.5, 2.0}. V1: FLAT share ≤ 60%. V2: median stressed cost/d ≤ 0.10 at `STRESSED_COST` (1.07 per oz). Pick the smallest k that passes both. |
+| Data | HistData XAUUSD M1 refetched for 2021–2023 (2021 is warm-up only), imported as `hd-xau-v2`. The import report: M5 rows 203,413, in closed slots 492, unexpected gaps 12,359, `fits=False`. A decision point must have `session.is_open(as_of)` (`viability.py:200`), so no bar in a closed slot is a decision point. The 492 is a whole-import count, including the month past the seal; bars are loaded only up to the era end (`viability.py:192,198`), so only the pre-seal part of those bars can sit inside a label's path. Their effect on the per-session medians is not measured. |
+| Rule (unchanged) | Era 2022-01-01 → 2023-11-28, horizon H1, k ∈ {1.0, 1.25, 1.5, 2.0}. V1: FLAT share ≤ 60%. V2: median stressed cost/d ≤ 0.10 at `STRESSED_COST` (1.07 per oz). Pick the smallest k that passes both. Denominators: the FLAT/UP/DOWN shares are over class-labelled rows (no-label rows excluded); the cost/d median is over decision points with a positive ATR (`viability.py:212`). Both are smaller than the `rows` column. |
 | Output | `m04-v1-viability/viability-hd-xau-v2-273db3b.md`: the script's markdown output, committed unchanged (sha256 `ca58e7aacea42c0f55a8d849eddddbcb84dab500f7fbc90401e55b0da000003f`). The JSON output was not kept. |
 
 ## Result
@@ -28,7 +28,7 @@
 
 ## Against the provisional run (2026-11-28, unreviewed code 749d9a7)
 
-The provisional write-up is `docs/research/2026-11-28-m04-v1-viability-result.md` in PR #171 (branch `docs/132-protocol-v1`), not on main yet; the handoff (`docs/120-handoff-2026-11-28`, §2) repeats its numbers.
+The provisional write-up is `docs/research/2026-11-28-m04-v1-viability-result.md` in PR #171 (branch `docs/132-protocol-v1`), not on main yet; the handoff `docs/agents/handoff/HANDOFF-2026-11-28.md` §2 on branch `docs/120-handoff-2026-11-28` (not on main) repeats its numbers.
 
 - **Rows:** 41,647, the same.
 - **Medians:** 0.5243 / 0.4195 / 0.3495 / 0.2622 against 0.52 / 0.42 / 0.35 / 0.26, the same to the provisional note's rounding.
