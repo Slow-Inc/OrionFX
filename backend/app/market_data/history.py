@@ -79,7 +79,12 @@ from app.core.time import CLOCK_SKEW, TIMEFRAME_DURATION, Clock, utc_now
 from app.market_data.candles import M5, Issue, floor_time
 from app.market_data.port import HistoricalBarSource, M1Bar
 from app.market_data.session import MAX_CLOSED, ScheduleAudit, SessionSchedule, audit
-from app.market_data.sources import NO_TRADE_FILL, SourceRegistry
+from app.market_data.sources import (
+    NO_TRADE_FILL,
+    HoldoutToken,
+    SourceRegistry,
+    require_unsealed,
+)
 from app.market_data.store import CandleStore
 from app.storage.db import transaction
 
@@ -132,15 +137,19 @@ def import_history(
     end: datetime,
     chunk: timedelta = timedelta(days=1),
     clock: Clock = utc_now,
+    opening: HoldoutToken | None = None,
 ) -> ImportReport:
     """Import [start, end) chunk by chunk, resuming after the newest stored bar. Both ends
-    lie on H1 boundaries and `end` is not after the clock, so no stored bar is cut short."""
+    lie on H1 boundaries and `end` is not after the clock, so no stored bar is cut short.
+    A sealed source's window obeys `require_unsealed`: nothing past the seal is stored or
+    audited unless the holdout was opened (#178)."""
     if chunk <= timedelta(0) or chunk % H1 or floor_time(start, H1) != start:
         raise ValueError("chunks must start on and span whole H1 bars")
     if floor_time(end, H1) != end:
         raise ValueError("the range must end on an H1 bar boundary")
     if end > clock():
         raise ValueError("the range must end by the clock: only closed bars are imported")
+    require_unsealed(data_source, end, start=start, opening=opening)
     store = CandleStore(conn, dataset_version=dataset_version)
     oldest = store.earliest_open(symbol, Timeframe.M5)
     if oldest is not None and start < oldest:

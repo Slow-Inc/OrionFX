@@ -11,6 +11,7 @@ import zipfile
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -30,7 +31,13 @@ from app.market_data.histdata import (
 )
 from app.market_data.history import import_history
 from app.market_data.session import XAUUSD_NY_1700
-from app.market_data.sources import NO_TRADE_FILL, SEALED_FROM, SOURCE_SCHEDULES, UNREAD_SLICE
+from app.market_data.sources import (
+    NO_TRADE_FILL,
+    SEALED_FROM,
+    SOURCE_SCHEDULES,
+    UNREAD_SLICE,
+    Sealed,
+)
 
 D = Decimal
 LATER = datetime(2030, 1, 1, tzinfo=UTC)
@@ -216,9 +223,9 @@ def _day_rows(day: date, break_est: tuple[int, int]) -> list[tuple[datetime, flo
 
 @pytest.mark.parametrize(
     ("day", "break_est", "fits"),
-    [(date(2026, 1, 7), (17, 18), True),  # winter: 17:00 EST = 22:00 UTC
-     (date(2026, 7, 8), (17, 18), True),  # summer: 17:00 EDT = 21:00 UTC
-     (date(2026, 7, 8), (16, 17), False)],  # a fixed-EST file would show 16-17: wrong slot
+    [(date(2022, 1, 5), (17, 18), True),  # winter: 17:00 EST = 22:00 UTC
+     (date(2022, 7, 6), (17, 18), True),  # summer: 17:00 EDT = 21:00 UTC
+     (date(2022, 7, 6), (16, 17), False)],  # a fixed-EST file would show 16-17: wrong slot
 )  # fmt: skip
 def test_after_conversion_the_daily_break_lands_in_the_broker_schedules_utc_slot(
     conn: sqlite3.Connection, tmp_path: Path, day: date, break_est: tuple[int, int], fits: bool
@@ -279,3 +286,23 @@ def test_a_year_file_supersedes_cached_month_files_of_that_year(tmp_path: Path) 
     for tag in ("2026", "202601", "202602", "2027" + "03", "2025"):
         (folder / f"HISTDATA_XAUUSD_M1_{tag}.zip").write_bytes(b"")
     assert [p.tag for p in HistDataM1Source(tmp_path).periods()] == ["2025", "2026", "202703"]
+
+
+def test_regression_178_an_import_past_the_seal_is_refused_and_ending_at_it_is_not(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """#178: the import report audited bars past `SEALED_FROM` (one month of the unread
+    slice). The import itself must refuse a window that ends past the seal."""
+    day = date(2023, 11, 27)
+    rows = _day_rows(day, (17, 18))
+    path = tmp_path / "XAUUSD" / "HISTDATA_XAUUSD_M1_202311.zip"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(_zip({"DAT_ASCII_XAUUSD_M1_202311.csv": _csv(rows)}))
+    sealed = SEALED_FROM["histdata-xauusd"]
+    imp = partial(import_history, conn, HistDataM1Source(tmp_path), data_source="histdata-xauusd",
+                  symbol="XAUUSD", clock=lambda: LATER,
+                  start=sealed - timedelta(days=1))  # fmt: skip
+    with pytest.raises(Sealed):
+        imp(dataset_version="hd-past", end=sealed + timedelta(hours=1))
+    report = imp(dataset_version="hd-at", end=sealed)
+    assert report.chunks[-1].end == sealed

@@ -13,7 +13,7 @@ Owner decision 2026-11-28: HistData is the bulk M1 corpus (free public data). Tw
 - `import` reads only the cache (no network), imports every cached period into the given
   SQLite file (never `data/orionfx.db` by default) as data source `histdata-xauusd`, and
   prints rows, the audit against XAUUSD_NY_1700, filled runs and dropped rows. The import
-  stores everything; the seal (`SEALED_FROM`) limits what may be read afterwards.
+  stops at the seal (`SEALED_FROM`): bars past it are neither stored nor audited (#178).
 """
 
 import argparse
@@ -35,6 +35,7 @@ from app.market_data.histdata import (
     Period,
 )
 from app.market_data.history import import_history
+from app.market_data.sources import SEALED_FROM
 from app.storage.db import connect, migrate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,7 +78,8 @@ def run_import(args: argparse.Namespace) -> None:
     if not found:
         sys.exit(f"no cached HistData zips under {args.cache}")
     start = found[0].utc_span()[0]
-    end = min(found[-1].utc_span()[1], floor_time(utc_now(), TIMEFRAME_DURATION[Timeframe.H1]))
+    end = min(found[-1].utc_span()[1], floor_time(utc_now(), TIMEFRAME_DURATION[Timeframe.H1]),
+              SEALED_FROM[SOURCE])  # fmt: skip
     conn: sqlite3.Connection = connect(args.db)
     migrate(conn)
     t0 = time.perf_counter()
