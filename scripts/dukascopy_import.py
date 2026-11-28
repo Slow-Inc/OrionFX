@@ -120,9 +120,8 @@ def run_import(args: argparse.Namespace) -> None:
     m15 = store.bars("XAUUSD", Timeframe.M15, as_of=sealed, after=_utc(args.start) - timedelta(1))
     rows = era_costs(source.m1_bars(_utc(args.start), min(_utc(args.end), sealed)), m15,
                      sealed_from=sealed)  # fmt: skip
-    total = STRESSED_COST.fills + STRESSED_COST.commission
     print(f"spread per era (before {sealed.date()}), STRESSED_COST spread"
-          f" {STRESSED_COST.spread}, total {total}:")  # fmt: skip
+          f" {STRESSED_COST.spread}, total {STRESSED_COST.total}:")  # fmt: skip
     for r in rows:
         print(f"  {r.era}: minutes={r.minutes} median_spread={r.median_spread}"
               f" median_spread/ATR_M15={r.median_spread_over_atr}")  # fmt: skip

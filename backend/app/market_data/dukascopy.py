@@ -35,6 +35,7 @@ off-grid or out-of-order times are refused. Decoding uses only `lzma` and `struc
 """
 
 import lzma
+import math
 import re
 import struct
 import time
@@ -121,6 +122,8 @@ def decode_candles(raw: bytes, day: date) -> list[Candle]:
         if not previous < s < 86400 or s % 60:
             raise ValueError(f"{day}: record time {s}s is off the minute grid or out of order")
         previous = s
+        if not math.isfinite(v) or v < 0:
+            raise ValueError(f"{day}: record {s}s has a volume of {v}")
         volume = Decimal(format(v, ".7g"))  # float32: keep its 7 significant digits
         out.append(Candle(start + timedelta(seconds=s), Decimal(o) / scale, Decimal(c) / scale,
                           Decimal(lo) / scale, Decimal(h) / scale, volume))  # fmt: skip

@@ -90,9 +90,9 @@ def _counted_median(counts: Counter[Decimal], n: int) -> Decimal:
         seen += counts[value]
         if lo is None and seen > lo_rank:
             lo = value
-        if seen > hi_rank:
-            low = value if lo is None else lo
-            return value if low == value else (low + value) / 2
+        if seen > hi_rank:  # lo is set: hi_rank >= lo_rank, checked just above
+            assert lo is not None
+            return value if lo == value else (lo + value) / 2
     raise ValueError("no values")
 
 

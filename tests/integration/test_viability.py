@@ -74,7 +74,7 @@ def test_a_k_that_reaches_the_barrier_and_is_cheap_enough_is_picked(
     overall = k1.groups["all"]
     assert overall.stats.rows == 44  # M15 closes 00:15..11:00, each with its H1 label inside
     assert overall.stats.up == 44 and overall.stats.flat == 0 and overall.stats.missing == 0
-    fee = STRESSED_COST.fills + STRESSED_COST.commission
+    fee = STRESSED_COST.total
     assert fee == D("1.07") and overall.cost_d_median is not None
     assert abs(overall.cost_d_median - fee / 11) < D("1e-20")  # 0.0973 <= 0.10
     assert k1.v1 and k1.v2

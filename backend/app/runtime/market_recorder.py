@@ -28,6 +28,10 @@ became available after the last recorded one and commits in one transaction. A b
 arrives late (after a later bar was recorded) gets no row of its own: it leaks nothing,
 but it is lost to the dataset.
 
+A sealed source (#128): without `opening=` the constructor refuses a clock past the
+seal, so a development backfill runs with a clock before it; with `opening=` each pass is
+checked from its first bar and never records the unread slice.
+
 Run it on its own connection, off the decision tick. It never raises: a failure is
 logged, reported as DEGRADED health and retried after a backoff; the next good pass
 reports OK. Nothing it writes is trading evidence. Wiring it into `serve` waits on the

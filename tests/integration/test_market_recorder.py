@@ -319,3 +319,24 @@ def test_an_opened_recorder_never_records_the_unread_slice(conn: sqlite3.Connect
     health = payload_as(event, HealthUpdated)
     assert health.status.value == "DEGRADED" and health.detail == "market recorder: Sealed"
     assert _rows(conn, "learning_snapshots") == []
+
+
+def test_an_opened_recorder_with_nothing_new_records_nothing_and_stays_healthy(
+    conn: sqlite3.Connection,
+) -> None:
+    """No bar in this pass: nothing is read, so there is no start to check and no refusal."""
+    from tests.support.seal import Opened
+
+    from app.core.contracts import HealthUpdated
+    from app.market_data.sources import HOLDOUT, SourceRegistry
+    from app.storage.journal import Journal, payload_as
+
+    SourceRegistry(conn).register("empty", "dukascopy-xauusd")
+    candles = CandleStore(conn, dataset_version="empty")
+    MarketRecorder(conn, session=None, candles=candles, symbol="XAUUSD", timeframe=M15,
+                   context_timeframes=[], horizons=[H4], provenance=Provenance.BACKFILL,
+                   clock=Clock(HOLDOUT[0]), opening=Opened()).tick()  # fmt: skip
+    statuses = [payload_as(e, HealthUpdated).status.value
+                for e in Journal(conn).recent(["health.updated"])]  # fmt: skip
+    assert "DEGRADED" not in statuses
+    assert _rows(conn, "learning_snapshots") == []

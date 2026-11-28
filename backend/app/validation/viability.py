@@ -155,7 +155,7 @@ class ViabilityResult:
             "era": [self.era[0].isoformat(), self.era[1].isoformat()],
             "horizon": f"{self.horizon.timeframe.value}x{self.horizon.bars}",
             "rule": {"v1_max_flat": str(V1_MAX_FLAT), "v2_max_cost_d": str(V2_MAX_COST_D),
-                     "stressed_cost": str(STRESSED_COST.fills + STRESSED_COST.commission)},
+                     "stressed_cost": str(STRESSED_COST.total)},
             "per_k": {str(k): {"v1": r.v1, "v2": r.v2,
                                "groups": {g: grp.summary() for g, grp in sorted(r.groups.items())}}
                       for k, r in sorted(self.per_k.items())},

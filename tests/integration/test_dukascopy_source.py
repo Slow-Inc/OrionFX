@@ -283,3 +283,10 @@ def test_an_ask_below_the_bid_gives_no_spread(tmp_path: Path) -> None:
     start = datetime(2026, 1, 7, tzinfo=UTC)
     (bar,) = _source(tmp_path, _day(day, None, ask_over=-0.25)).m1_bars(start, start + M1)
     assert bar.spread is None and bar.close == D("2000.05")
+
+
+@pytest.mark.parametrize("volume", [float("nan"), float("inf"), -1.0])
+def test_a_non_finite_or_negative_volume_refuses_the_file(volume: float) -> None:
+    raw = _encode([(0, 2000, 2000, 2000, 2000, volume)])
+    with pytest.raises(ValueError, match="volume"):
+        decode_candles(raw, date(2024, 1, 2))
