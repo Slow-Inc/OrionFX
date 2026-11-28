@@ -1,4 +1,4 @@
-"""Protocol v1 §6 pre-run viability on imported bars (#132; data from #128).
+"""Protocol §6 pre-run viability (v1, v2) on imported bars (#132; data from #128).
 
     uv run python scripts/viability.py --db hd.db --version hd-xau-v1 \\
         [--era-start 2022-01-01] [--era-end 2023-11-28] [--horizon H1] \\

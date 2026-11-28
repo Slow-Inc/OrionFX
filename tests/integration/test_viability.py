@@ -194,7 +194,19 @@ def test_a_window_that_crosses_the_daily_break_past_the_era_end_is_purged(
     purged, not counted as a row with no label."""
     _store(conn, D(11))
     r = _run(conn, era_end=datetime(2023, 3, 1, 23, tzinfo=UTC), ks=(D("1.0"),))
-    assert r.per_k[D("1.0")].groups["all"].stats.missing == 0
+    stats = r.per_k[D("1.0")].groups["all"].stats
+    assert stats.missing == 0
+    assert stats.rows == 84  # 00:15..21:00: 21:15, 21:30 and 21:45 are purged, not dropped
+
+
+def test_the_cli_refuses_a_horizon_below_one_bar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["viability.py", "--db", str(tmp_path / "x.db"),
+                                      "--version", "v", "--horizon-bars", "0"])  # fmt: skip
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(str(ROOT / "scripts" / "viability.py"), run_name="__main__")
+    assert exc.value.code == 2
 
 
 def test_a_friday_day_long_window_ends_on_monday_after_the_weekend() -> None:

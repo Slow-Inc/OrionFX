@@ -1,4 +1,4 @@
-"""Protocol v1 §6 pre-run viability (#132; data from #128). No model, no fit: price and
+"""Protocol §6 pre-run viability, v1 and v2 (#132; data from #128). No model, no fit: price and
 label statistics only, on development data, never past the seal.
 
 For each k on the pre-declared grid, at the given horizon (H1 for B0), over every M15
@@ -178,10 +178,11 @@ def _session_of(t: datetime) -> str:
 
 
 def _window_end(session: SessionSchedule | None, as_of: datetime, horizon: Horizon) -> datetime:
-    """When the label window opened at `as_of` ends, walking the session's open M15 slots:
-    a window that spans a closure ends later than wall-clock time. This matches `label_at`'s
-    M5 walk because every closure of the schedules in use starts and ends on a whole hour."""
-    step = TIMEFRAME_DURATION[Timeframe.M15]
+    """When the label window opened at `as_of` ends, walking the session's open M5 slots as
+    `label_at` walks its finest bars: a window that spans a closure ends later than
+    wall-clock time. (`triple_barrier` knows the same end only once the bars are read; this
+    is needed before, to purge at the era end.)"""
+    step = TIMEFRAME_DURATION[Timeframe.M5]
     slot = as_of - step
     for _ in range(horizon.length // step):
         slot = next_slot(session, slot, step)
