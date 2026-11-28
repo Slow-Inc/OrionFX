@@ -28,7 +28,7 @@
 
 ## Against the provisional run (2026-11-28, unreviewed code 749d9a7)
 
-The provisional numbers are recorded in `docs/agents/handoff/HANDOFF-2026-11-28.md` §2 on branch `docs/120-handoff-2026-11-28`, not on main.
+The provisional write-up is `docs/research/2026-11-28-m04-v1-viability-result.md` in PR #171 (branch `docs/132-protocol-v1`), not on main yet; the handoff (`docs/120-handoff-2026-11-28`, §2) repeats its numbers.
 
 - **Rows:** 41,647, the same.
 - **Medians:** 0.5243 / 0.4195 / 0.3495 / 0.2622 against 0.52 / 0.42 / 0.35 / 0.26, the same to the provisional note's rounding.
