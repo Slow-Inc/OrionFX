@@ -19,6 +19,7 @@ from app.learning import trainer
 from app.learning.evaluation import class_prior, fold_report, mda
 from app.learning.trainer import LeakSuspected, TrainedModel, examples, train, uniqueness
 from app.prediction.adapters import lightgbm_native
+from app.prediction.card import BRIER
 from app.prediction.transforms import TRANSFORM_SCHEMA
 
 D_REF = training_rows.DATASET_REF
@@ -202,3 +203,29 @@ def test_the_card_records_the_fold_it_was_trained_on() -> None:
              for r in training_rows.rows()]  # fmt: skip
     model = train(moved, TINY, fold=1, dataset_ref=D_REF, code_commit="test")
     assert model.card(model_id="m", model_version="1", evidence_refs=["e"]).training.fold == 1
+
+
+def test_a_model_that_is_right_but_far_too_timid_is_refused_too() -> None:
+    """The other edge: near-uniform outputs on a slice they rank perfectly want T -> 0."""
+    timid = np.tile([0.34, 0.33, 0.33], (1, 50, 1))
+    with pytest.raises(ValueError, match="search edge"):
+        trainer._fit_temperature(timid, np.zeros(50, dtype=np.int64), np.ones(50))
+
+
+def test_purged_development_rows_are_never_read() -> None:
+    """A development row in no fold (purged or embargoed by the export) changes nothing."""
+    rows = training_rows.rows()
+    purged = [{**r, "folds": {"train": [], "test": []}, "features": {k: "9.0" for k in FEATURES},
+               "barrier_labels": {"H1x1": {**r["barrier_labels"]["H1x1"], "outcome": "UP"}}}
+              for r in rows[:500]]  # fmt: skip
+    model = train([*rows, *purged], TINY, dataset_ref=D_REF, code_commit="test")
+    assert model.weights == _trained().weights
+
+
+def test_the_validation_metrics_are_weighted_as_the_temperature_was_fitted() -> None:
+    """One weighting for the fit and the stated metrics: uniqueness, as `n_eff` says."""
+    model = _trained()
+    cal = examples(training_rows.rows(), TINY, "validation")
+    w = uniqueness(cal.start, cal.end)
+    report = fold_report(model.predict_proba(cal.x), cal.y, model.train_prior, w)
+    assert float(model.validation[BRIER]) == pytest.approx(report.brier, abs=1e-6)

@@ -205,3 +205,10 @@ def test_the_evaluation_load_serves_it_without_an_approval(conn: sqlite3.Connect
     with pytest.raises(Refused, match="cutoff"):
         predict_for_evaluation(model, _snapshot(_model().training_cutoff),
                                now=_model().training_cutoff + timedelta(seconds=2))  # fmt: skip
+
+
+def test_the_live_load_refuses_a_card_with_no_training_cutoff(conn: sqlite3.Connection) -> None:
+    """As the evaluation load does: without a cutoff no snapshot can be proved out of sample."""
+    reg, loader = _registered(conn, approve=True)
+    with pytest.raises(Refused, match="cutoff"):
+        _live(reg, loader, card=_card(training_cutoff=None))

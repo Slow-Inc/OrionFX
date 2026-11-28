@@ -123,6 +123,8 @@ def load_model(
         if card is None or weights is None or card.ref != subject_ref(model_id, version):
             raise Refused(f"{model_id}@{version}: an adapter model loads with its own card"
                           " and its weights")  # fmt: skip
+        if card.training_cutoff is None:  # as `load_for_evaluation`: in-sample is unprovable
+            raise Refused(f"{card.ref} states no training cutoff")
         _check_registered(registry, card)
         adapter = (card, weights)
     try:

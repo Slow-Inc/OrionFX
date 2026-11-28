@@ -295,7 +295,7 @@ All four were open before #127; each is now **[built]** in #127 (branch `feat/12
 
 **2. Adapter and weights [built #127].**
 - One reviewed adapter module per model family lives in the allowlisted package `app.prediction.adapters`. Today that is `barrier_softmax` (one three-class softmax head scoring the triple-barrier label) and `lightgbm_native` (#130, §4).
-- It defines `build(card, weights: bytes) -> Predictor`. `load_for_evaluation` checks the weights with `verified_weights` (in `prediction/card.py`) before calling `build`, and the adapter checks again before it parses anything. It never uses pickle, and JSON numbers parse as Decimals.
+- It defines `build(card, weights: bytes) -> Predictor`. `load_for_evaluation` checks the weights with `verified_weights` (in `prediction/card.py`) before calling `build`, and the adapter checks again before it parses anything. It never uses pickle. In `barrier_softmax` JSON numbers parse as Decimals; `lightgbm_native` keeps its temperature as a string and checks it is finite and positive, and its config floats are only hashed.
 - **Three pins per version, all immutable:**
   - the adapter source is the registered `artifact_hash`, the same for many versions;
   - the card's `weights_hash` pins the weights file;

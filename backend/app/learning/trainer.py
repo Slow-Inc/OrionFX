@@ -322,7 +322,9 @@ def train(
     cal_probs = adapter.seed_probs(boosters, cal.x)
     temperature = _fit_temperature(cal_probs, cal.y, w_cal)
     prior = class_prior(tr.y)
-    report = fold_report(adapter.calibrate(cal_probs, temperature), cal.y, prior)
+    # Weighted as the temperature was fitted. In-sample for that one parameter: the slice
+    # that fitted T also scores it, so this is the fit's quality, not an out-of-sample claim.
+    report = fold_report(adapter.calibrate(cal_probs, temperature), cal.y, prior, w_cal)
     cutoff = max(datetime.fromisoformat(r["barrier_labels"][config.label]["available_at"])
                  for r in rows if (_in_part(r, "train", fold) or _in_part(r, "validation", fold))
                  and r["barrier_labels"].get(config.label) is not None)  # fmt: skip
