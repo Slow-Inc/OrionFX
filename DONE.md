@@ -6,6 +6,37 @@
 
 ---
 
+## M04 training-loop batch: #127–#134 merged; protocol v1 non-viable (2026-11-28/29, AFK; OpenCode review loop and independent subagent reviews per PR)
+
+**Goal:** finish the training pipeline and run the M04 loop to an honest outcome (GOAL in `docs/agents/handoff`, PRD #120).
+
+**Shipped (squash commits on main):**
+- #165 (#127) `2ffaf4f`: the tracer and its seams.
+- #148 (#143) `332ed44`: the OpenCode setup checklist.
+- #168 (#130) `36df214`: the LightGBM trainer with fold selection, the native artifact and the trusted adapter.
+- #170 (#128) `2e39649`: the HistData and Dukascopy sources, the seal (an opened window states its start), the cost log, viability, and HTTP tests against a local server.
+- #173 (#131) `816f6db`: the system backtest. It applies the seal on [start, end), resolves one session schedule, and binds an opened holdout to its protocol hash.
+- #175 (#133) `273db3b`: the autonomy loop. Only the owner certifies, Demo needs a readiness verdict, and the owner's Live champion is never touched. Its ports are unwired, so nothing promotes.
+- #130, #131 and #133 were ported onto main by cherry-picking their own commits and merging that tree with `git commit-tree`, so no force-push was needed.
+
+**Validated:**
+- Every PR passed ruff, format, strict mypy and pytest locally and in CI.
+- OpenCode reached 0 blocker / 0 major at each merged head.
+- An independent subagent ran code-review, scrutinize and security-review at each final head. Every major it raised was fixed with a test that failed before the fix, or was withdrawn with evidence.
+
+**Research:** protocol v1's §6 pre-run viability was rerun from reviewed code (main `273db3b`, Colab). It is **NON-VIABLE**, with numbers identical to the provisional run: median stressed cost/d at k = 1.0, 1.25, 1.5 and 2.0 is 0.52, 0.42, 0.35 and 0.26, against a bound of 0.10. v1 did not meet its targets. v2 options are proposals only. See `docs/research/2026-11-29-m04-v1-viability-rerun.md`.
+
+**Open:**
+- **Owner decisions:** #171 (protocol v1 and ADR 0002 delegation; the agent does not merge it), #150, `.env`.
+- **Follow-ups:** #159, #167, #169, #172, #174 (including the certifier-wiring blocker), #176 (gap fill).
+
+**Gates, per item:**
+- `simplify` did not run as its own pass on any of the five code PRs (declared `not-run`).
+- code-review, scrutinize and security-review ran as independent subagent prompts, not as the skills themselves.
+- verify ran on every item.
+
+---
+
 ## M07 news veto outcome report (2026-11-28, /tdd + review subagent (code-review + scrutinize lens), security-review n-a, branch `feat/116-veto-report`)
 
 **Goal:** measure whether the news veto (#115) saves losses or misses gains, so `NEWS_VETO_IMPACT` can be tuned on Shadow/Demo data (#116, PRD #114).
