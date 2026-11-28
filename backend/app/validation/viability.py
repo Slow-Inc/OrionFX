@@ -46,7 +46,7 @@ from app.core.time import TIMEFRAME_DURATION
 from app.learning.bars import Horizon
 from app.learning.labels import K, LabelStats, TripleBarrierLabel, label_at
 from app.market_data.features import ATR_M15, DEFAULT_TECHNIQUES
-from app.market_data.session import SessionSchedule, next_slot
+from app.market_data.session import MAX_CLOSED, SessionSchedule, next_slot
 from app.market_data.sources import SourceRegistry, require_unsealed
 from app.market_data.store import CandleStore
 from app.market_data.techniques.indicators import observe
@@ -153,7 +153,7 @@ class ViabilityResult:
 
     def to_json(self) -> dict[str, Any]:
         return {
-            "protocol": "m04 protocol v1 section 6", "dataset_version": self.dataset_version,
+            "protocol": "m04 protocol section 6", "dataset_version": self.dataset_version,
             "era": [self.era[0].isoformat(), self.era[1].isoformat()],
             "horizon": f"{self.horizon.timeframe.value}x{self.horizon.bars}",
             "rule": {"v1_max_flat": str(V1_MAX_FLAT), "v2_max_cost_d": str(V2_MAX_COST_D),
@@ -178,8 +178,9 @@ def _session_of(t: datetime) -> str:
 
 
 def _window_end(session: SessionSchedule | None, as_of: datetime, horizon: Horizon) -> datetime:
-    """When the label window opened at `as_of` ends, walking the session's open M15 slots
-    as `label_at` does: a window that spans a closure ends later than wall-clock time."""
+    """When the label window opened at `as_of` ends, walking the session's open M15 slots:
+    a window that spans a closure ends later than wall-clock time. This matches `label_at`'s
+    M5 walk because every closure of the schedules in use starts and ends on a whole hour."""
     step = TIMEFRAME_DURATION[Timeframe.M15]
     slot = as_of - step
     for _ in range(horizon.length // step):
@@ -207,7 +208,11 @@ def run_viability(
     points: list[tuple[datetime, Decimal | None]] = []
     for bar in m15:
         as_of = bar.close_time
-        if bar.open_time < era_start or _window_end(session, as_of, horizon) > era_end:
+        if bar.open_time < era_start or as_of + horizon.length > era_end:
+            continue
+        if as_of + horizon.length + MAX_CLOSED > era_end and (
+            _window_end(session, as_of, horizon) > era_end
+        ):  # a window ends no earlier than wall-clock time; walk only near the era end
             continue
         if session is not None and not session.is_open(as_of):
             continue  # the bar closing at the break: not a tradable decision point
@@ -237,7 +242,7 @@ def to_markdown(r: ViabilityResult) -> str:
     def num(x: str | None) -> str:
         return "n/a" if x is None else f"{float(x):.4f}"
 
-    lines = [f"# Viability (protocol v1 section 6): {r.dataset_version}",
+    lines = [f"# Viability (protocol section 6): {r.dataset_version}",
              f"Era {r.era[0]:%Y-%m-%d} -> {r.era[1]:%Y-%m-%d}, horizon"
              f" {r.horizon.timeframe.value}x{r.horizon.bars}. V1: FLAT <= {V1_MAX_FLAT * 100:.0f}%;"
              f" V2: median stressed cost/d <= {V2_MAX_COST_D}.", "",

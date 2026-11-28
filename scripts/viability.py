@@ -27,6 +27,13 @@ def _utc(text: str) -> datetime:
     return datetime(d.year, d.month, d.day, tzinfo=UTC)
 
 
+def _positive(text: str) -> int:
+    n = int(text)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return n
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     p.add_argument("--db", type=Path, required=True)
@@ -36,7 +43,7 @@ def main() -> None:
     p.add_argument("--horizon", type=Timeframe, default=Timeframe.H1)
     p.add_argument(
         "--horizon-bars",
-        type=int,
+        type=_positive,
         default=1,
         help="label window length in --horizon bars (protocol v2 grid)",
     )

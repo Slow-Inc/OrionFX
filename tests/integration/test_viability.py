@@ -10,7 +10,7 @@ import json
 import runpy
 import sqlite3
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -25,7 +25,7 @@ from app.market_data.session import XAUUSD_NY_1700
 from app.market_data.sources import Sealed, SourceRegistry
 from app.market_data.store import CandleStore
 from app.storage.db import transaction
-from app.validation.viability import run_viability, to_markdown
+from app.validation.viability import _window_end, run_viability, to_markdown
 
 D = Decimal
 ROOT = Path(__file__).resolve().parents[2]
@@ -195,3 +195,12 @@ def test_a_window_that_crosses_the_daily_break_past_the_era_end_is_purged(
     _store(conn, D(11))
     r = _run(conn, era_end=datetime(2023, 3, 1, 23, tzinfo=UTC), ks=(D("1.0"),))
     assert r.per_k[D("1.0")].groups["all"].stats.missing == 0
+
+
+def test_a_friday_day_long_window_ends_on_monday_after_the_weekend() -> None:
+    """XAUUSD_NY_1700 in March 2023 (EST): Friday closes 22:00 UTC, Sunday reopens 23:00 UTC.
+    A Friday 20:00 H1x24 window holds 2 h on Friday and 22 h from the reopen."""
+    fri = datetime(2023, 3, 3, 20, tzinfo=UTC)
+    end = _window_end(XAUUSD_NY_1700, fri, Horizon(Timeframe.H1, 24))
+    assert end == datetime(2023, 3, 6, 21, tzinfo=UTC)
+    assert _window_end(None, fri, Horizon(Timeframe.H1, 24)) == fri + timedelta(hours=24)
