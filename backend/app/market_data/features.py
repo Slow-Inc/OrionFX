@@ -32,6 +32,13 @@ DEFAULT_TECHNIQUES: tuple[Technique, ...] = (
 )
 
 
+def lookback(techniques: Sequence[Technique]) -> int:
+    """Closed bars to read per timeframe: exactly what the slowest technique needs."""
+    if not techniques:
+        raise ValueError("a snapshot needs at least one technique")
+    return max(t.lookback for t in techniques)
+
+
 def _key(tf: Timeframe, technique_id: str, output: str) -> str:
     """The snapshot key format: the contract between M02 and every consumer."""
     return f"{tf}.{technique_id}.{output}"
@@ -45,6 +52,9 @@ def feature_key(tf: Timeframe, catalog_id: str, output: str) -> str:
             return _key(tf, t.technique_id, output)
     raise KeyError(f"no default technique for {catalog_id} with output {output!r}")
 
+
+ATR_M15 = feature_key(Timeframe.M15, "CAT-T01-06", "atr")
+"""The M15 ATR: the unit of EV's bet, the label's barriers and the session features."""
 
 SUMMARY_CATALOG_IDS = ("CAT-T03-04", "CAT-T03-06", "CAT-T03-07")
 """Structure, regime and multi-bar direction: the chart summary other modules may read."""

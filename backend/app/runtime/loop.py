@@ -14,7 +14,8 @@ input is not known well enough (no Initial Lot, no bars, a stale quote, position
 freshly reported, a basket outside the open cycle) it decides nothing and reports
 DEGRADED; while a cycle is closing it decides nothing. A failing tick reports DOWN and
 is not retried until a backoff has passed. Health is journaled on change and as a
-heartbeat.
+heartbeat. It refuses anything `EvaluationOnly` (replay's `EvaluationEvidence`): a model
+with no approval never reaches a live decision.
 """
 
 import logging
@@ -23,6 +24,7 @@ from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
 
+from app.core.config import ProtectedPolicy
 from app.core.contracts import (
     SNAPSHOT_STALE_AFTER,
     BotPosition,
@@ -52,9 +54,10 @@ from app.decision.fusion import Costs, CycleView, Decision, Evidence, to_events
 from app.decision.gate import Strategy, eligible
 from app.decision.manage import Held, manage
 from app.learning.experience import ExperienceLog
-from app.market_data.features import DEFAULT_TECHNIQUES, build_feature_snapshot
+from app.market_data.features import DEFAULT_TECHNIQUES, build_feature_snapshot, lookback
 from app.market_data.session import SessionSchedule
 from app.market_data.store import CandleStore
+from app.prediction.engine import EvaluationOnly, Refused
 from app.risk.policy import DEFAULT_POLICY, RiskPolicy
 from app.storage.config_store import ConfigStore
 from app.storage.journal import Journal, payload_as
@@ -62,7 +65,7 @@ from app.storage.registry import ArtifactRegistry
 
 COMPONENT = "M05.loop"
 SOURCE = "m05"
-LOOKBACK = max(t.lookback for t in DEFAULT_TECHNIQUES)
+LOOKBACK = lookback(DEFAULT_TECHNIQUES)
 BACKOFF = timedelta(seconds=60)
 PENDING_WINDOW = 50
 """Newest intents checked for an M06 decision; intents live seconds, so older ones have
@@ -102,6 +105,8 @@ class DecisionLoop:
         clock: Clock = utc_now,
         session: SessionSchedule | None = None,
     ) -> None:
+        if isinstance(evidence, EvaluationOnly):
+            raise Refused("an evaluation-loaded model has no approval: never live evidence")
         self._session = session  # the market's trading schedule; None means 24/7
         self._conn = conn
         self._journal = Journal(conn)
@@ -244,7 +249,7 @@ class DecisionLoop:
         cycle = CycleView(cycle_id, len(positions), closed_at, self._pending(now))
         net = None if upd is None or cycle_id is None else upd.cycle_net_estimated_usd
         held = _held(positions, net) if positions else None
-        pv = self._policy.policy_version
+        pv = ProtectedPolicy().policy_version  # M05's rules; M06 verdicts carry the risk policy
         if held is None:
             d = decide(ctx, proposals, evidence, cycle=cycle, costs=self._costs,
                        symbol=self._symbol, policy_version=pv)  # fmt: skip
