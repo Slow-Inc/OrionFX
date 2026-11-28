@@ -12,7 +12,7 @@ Context taken from `docs/research/2026-11-28-m04-dataset-training-plan.md` §4.4
 - Walk-forward: 2016-01-01 → 2025-06-30, expanding window, 6-month folds.
 - Final holdout: 2025-07-01 → 2026-06-30.
 
-Calculations are in `calc.py` in the same scratchpad folder.
+Calculations are in `docs/research/2026-11-28-m04-targets-calc.py`.
 
 Evidence labels:
 - **H** = primary source text read (only Harvey–Liu and Wiecki et al.), or pure arithmetic.

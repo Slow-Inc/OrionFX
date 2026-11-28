@@ -16,8 +16,8 @@
 - **What the master plan allows.** Master plan OD-07 leaves "forecast horizons/labels, training windows, strategy entry/exit rules, model readiness metrics and thresholds" to **model certification** (`docs/plans/master_planV1.1.md:955`). So these values are certifiable, not [LOCKED].
 - **What the code mints.**
   - A READY verdict from `EvidenceStore.evaluate` issues an `x02:live-qualification:<hash>` ref (`backend/app/validation/evidence.py:20`, `:45`, `:230`).
-  - `ModelLifecycle` needs such a ref for a LIVE promotion (`backend/app/learning/lifecycle.py:14`).
-  - Promotion is owner-only today (`OWNER_ACTOR`, `lifecycle.py:60`).
+  - `ModelLifecycle` needs such a ref for a LIVE promotion (`backend/app/learning/lifecycle.py:339-349`, described at `:14-17`).
+  - Promotion is owner-only today (`OWNER_ACTOR`, `lifecycle.py:62`).
   - `DEFAULT_POLICY` (`evidence.py:107`) is uncertified.
 
 ## Decision
@@ -36,6 +36,8 @@
    - any real-money decision.
 
    A protocol certified under this ADR is therefore never saved as a certified `ReadinessPolicy`.
+
+   **Consequence for Shadow/Demo promotion: it is blocked until a Shadow/Demo readiness path exists.** `EvidenceStore.evaluate` returns NOT_READY under an uncertified policy (`evidence.py:151-152`) and issues its qualification only on READY (`:255`), and the only certified policy it knows mints an `x02:live-qualification:` ref. So the delegated Shadow/Demo thresholds have no verdict path today. #133 must add one that never mints a live-qualification ref: a Shadow/Demo mode on `ReadinessPolicy`, or a separate Shadow/Demo qualification ref. That code change goes through the risk-path review like any other. Until it lands, no model is promoted, and the loop can still train, evaluate and report.
 3. **Rules the agent must follow:**
    - every certified value rests on research **plus an advisor review**;
    - every certified value carries the line "certified by agent under owner delegation, 2026-11-28" and a rationale (its source or derivation);
@@ -55,7 +57,7 @@
 ## Consequences
 
 - **Docs.** `CLAUDE.md` ("Training-loop research autonomy") and `docs/agents/training-loop.md` (§6, §8, §9) state the delegation and its limits. The protocol v1 draft carries the certification line and a rationale for each value.
-- **Code.** No code change is needed for the delegation itself.
+- **Code.** The delegation itself needs no code change, but using it does: the Shadow/Demo readiness path in Decision 2 (#133).
   - The ADR 0001 system actor and its four refusal tests still apply.
   - "Certified policy" in that work means certified under this ADR for Shadow/Demo.
   - `DEFAULT_POLICY` stays uncertified for Live.

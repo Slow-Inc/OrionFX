@@ -1,6 +1,6 @@
-# ruff: noqa
-from statistics import NormalDist
+# ruff: noqa: E501, E402, SIM108  (a research script: long printed tables, a mid-file import, an explicit if/else)
 import math
+from statistics import NormalDist
 
 N = NormalDist()
 print("== break-even accuracy on non-FLAT, a = 0.5 + c/(2(1-f)ATR) ==")
@@ -141,3 +141,8 @@ for k in [1.0, 1.25, 1.5, 2.0]:
         f"k={k}: FLAT c=1.6 {p_flat(k, 1.6, 4):.3f}, c=1.2 {p_flat(k, 1.2, 4):.3f}; ATR_M15 >= {1.07 / (0.10 * k):.2f}"
     )
 print(f"holdout months for 1,260 trades at 2 trades/day: {1260 / (2 * 252) * 12:.0f}")
+
+# --- values protocol v1 states (§3); a formula edit that changes them fails here ---
+assert math.ceil(((1.645 + 0.8416) / 0.07) ** 2) == 1262, "§3: 1,260 trades at N = 1, SR 0.07"
+assert round(1260 / (2 * 252) * 12) == 30, "§3: the 30-month holdout at 2 trades a day"
+print("pinned protocol values: ok")

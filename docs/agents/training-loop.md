@@ -210,7 +210,7 @@ Rules, adopted from mip-research (PRD #120):
 - the delegation covers **Shadow/Demo qualification only**. Real money and Live stay owner-only.
 
 **Readiness** is judged per subject: `EvidenceStore` qualifies only subjects common to every run [built #126].
-- `DEFAULT_POLICY` stays uncertified, so the verdict is NOT_READY.
+- `DEFAULT_POLICY` stays uncertified, so the verdict is NOT_READY. Shadow/Demo promotion needs a readiness path that mints no live-qualification ref; until #133 adds it, no model is promoted (ADR 0002 decision 2).
 - The protocol is deliberately **not** saved as a certified `ReadinessPolicy`, because a READY verdict mints an `x02:live-qualification:` ref, and Live is outside the delegation. Readiness thresholds for Live stay with the owner.
 
 **What the #132 machinery builds** (built #132 machinery, not yet wired into a trainer or the system backtest):
@@ -235,7 +235,6 @@ The ECE estimators are stated in `claimstats`:
 
 Which estimator a gate uses, and on which sample, is a protocol value.
 
-**Readiness** is judged per subject: `EvidenceStore` qualifies only subjects common to every run [built #126]. `DEFAULT_POLICY` is uncertified, so the verdict is NOT_READY until the owner certifies thresholds.
 
 ## 7. Deployment and the closed loop (ADR 0001)
 
