@@ -294,3 +294,26 @@ def test_a_config_trains_on_its_own_barrier_width_label_and_refuses_another() ->
     assert len(examples(rows, cfg, "train")) > 0
     model = train(rows, cfg, dataset_ref=D_REF, code_commit="test")
     assert model.card(model_id="m", model_version="1", evidence_refs=["x"]).label_version == wide
+
+
+def test_the_default_label_version_leaves_the_config_hash_unchanged() -> None:
+    """A config from before `label_version` existed hashes as it did (run-log N, #132)."""
+    assert "label_version" not in TINY.as_json
+    wide = TINY.model_copy(update={"label_version": barrier_label_version(Decimal("5.5"))})
+    assert wide.as_json["label_version"] == f"{LABEL_VERSION}.k550"
+    assert lightgbm_native.config_hash(wide.as_json) != lightgbm_native.config_hash(TINY.as_json)
+
+
+@pytest.mark.parametrize(
+    ("k", "version"),
+    [("1", LABEL_VERSION), ("1.0", LABEL_VERSION), ("5.5", f"{LABEL_VERSION}.k550"),
+     ("0.5", f"{LABEL_VERSION}.k050"), ("10", f"{LABEL_VERSION}.k1000")],
+)  # fmt: skip
+def test_barrier_label_versions_name_k_in_hundredths(k: str, version: str) -> None:
+    assert barrier_label_version(Decimal(k)) == version
+
+
+@pytest.mark.parametrize("k", ["0", "-1", "1.125", "Infinity", "NaN"])
+def test_a_barrier_width_that_is_not_a_positive_finite_hundredth_is_refused(k: str) -> None:
+    with pytest.raises(ValueError):
+        barrier_label_version(Decimal(k))

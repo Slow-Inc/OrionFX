@@ -108,8 +108,8 @@ def barrier_label_version(k: Decimal) -> str:
     """The label version at barrier width k (d = k x ATR_M15): LABEL_VERSION at TARGET_ATR,
     else suffixed with k in hundredths (k = 5.5 -> `.k550`). A protocol picks its own k
     (#132) without moving TARGET_ATR, which M05's EV reads."""
-    if k <= 0:
-        raise ValueError("a barrier width must be positive")
+    if not k.is_finite() or k <= 0:
+        raise ValueError("a barrier width must be positive and finite")
     if k == TARGET_ATR:
         return LABEL_VERSION
     hundredths = k * 100

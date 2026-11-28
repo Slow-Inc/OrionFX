@@ -111,7 +111,12 @@ class LightGBMConfig(ContractModel):
 
     @property
     def as_json(self) -> dict[str, Any]:
-        return self.model_dump(mode="json")
+        """The config as hashed (`config_hash`). The default label version is left out, so a
+        config from before `label_version` existed keeps its hash (#132)."""
+        out = self.model_dump(mode="json")
+        if out["label_version"] == LABEL_VERSION:
+            del out["label_version"]
+        return out
 
     def params(self, seed: int) -> dict[str, Any]:
         return {

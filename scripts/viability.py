@@ -34,7 +34,7 @@ def main() -> None:
     p.add_argument("--era-start", type=_utc, default=_utc("2022-01-01"))
     p.add_argument("--era-end", type=_utc, default=_utc("2023-11-28"))
     p.add_argument("--horizon", type=Timeframe, default=Timeframe.H1)
-    p.add_argument("--k", default="1.0,1.25,1.5,2.0")
+    p.add_argument("--k", default="1.0,1.25,1.5,2.0", help="barrier widths, in hundredths")
     p.add_argument("--out", type=Path, default=Path("viability"))
     args = p.parse_args()
     if not args.db.exists():
