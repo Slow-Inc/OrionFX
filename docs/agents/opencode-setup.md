@@ -26,7 +26,7 @@ Model access uses GitHub Actions OIDC: no API key is stored anywhere. In **openc
 | `<Repo> PR Review` | GitHub Actions | `owner/repo` | **Pull requests** | Models · Request | blank (runner IPs vary) |
 | `<Repo> Automation` | GitHub Actions | `owner/repo` | **Branch** `main` | Models · Request | blank |
 
-Why two: `pull_request` runs present the OIDC subject `repo:owner/repo:pull_request`, while `schedule`, `issue_comment`, `issues` and `workflow_dispatch` run from the default branch and present `ref:refs/heads/main`. One account cannot match both.
+Why two: PR events (`pull_request`, and `pull_request_review_comment` for `/oc` on an inline review comment) present the OIDC subject `repo:owner/repo:pull_request`, while `schedule`, `issue_comment` (including a comment in a PR's conversation), `issues` and `workflow_dispatch` run from the default branch and present `ref:refs/heads/main`. One account cannot match both. Which workflow uses which account: `workflow.md` → OpenCode.
 
 The Console then shows each account's **client ID** (`sk_…`). It is a credential ID, not a secret: it works only with an OIDC token from that repo on the allowed ref. Even so, **never put it in a workflow file**, because secret scanning misreads the prefix as a payment key. Store both as repo variables:
 
@@ -71,7 +71,7 @@ Report honestly what was verified **before** merge and what is still pending **a
 | The Console sign-in returns no token | The service account's "Runs from" does not match the event, or the variable holds the other account's ID | Step 2: the PR account for `pull_request`, the Automation account for everything on `main` |
 | The check is red with a `config:` cause in the summary | An empty client-id variable, or a missing `id-token: write` | Step 2, and the workflow's `permissions` |
 | An `OpenCode unavailable: …` comment instead of a review | An infrastructure failure (429, sign-in, stall, hard cap, malformed review) | See `workflow.md` → When OpenCode is unavailable; record the gate as `not-run` |
-| `/oc` does nothing on a PR before merge | Comment workflows run only from the default branch | Expected: test after merge |
+| `/oc` in a PR's conversation does nothing before merge | `issue_comment` runs from the default branch only; `/oc` on an inline review comment is a PR event and does run | Expected: test the conversation path after merge |
 
 ## 6. Pause and revoke
 
