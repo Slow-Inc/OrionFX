@@ -21,15 +21,16 @@ from tests.integration.test_market_recorder import (
 
 from app.core.enums import Direction, ForecastLineage, Mode
 from app.learning.bars import BarLog, Provenance
-from app.market_data.features import FEATURE_SCHEMA
+from app.market_data.features import DEFAULT_TECHNIQUES, FEATURE_SCHEMA, lookback
 from app.market_data.store import CandleStore
 from app.prediction.card import ModelCard
 from app.prediction.engine import LoadedPredictor, load_baseline
-from app.runtime.market_recorder import LOOKBACK, MarketRecorder
+from app.runtime.market_recorder import MarketRecorder
 from app.runtime.news_worker import journal_evidence
 from app.storage.journal import Journal
 
 KEY = "M15.direction_10.direction"
+LOOKBACK = lookback(DEFAULT_TECHNIQUES)
 
 
 class TrendM15:
@@ -185,3 +186,16 @@ def test_predictions_carry_the_bars_provenance_and_filter_by_version(
     assert log.predictions("XAUUSD", "trend-m15", start=T0, end=clock.t, model_version="9") == []
     same = log.predictions("XAUUSD", "trend-m15", start=T0, end=clock.t, model_version="0.1.0")
     assert len(same) == len(rows)
+
+
+def test_models_given_as_a_generator_are_all_kept(
+    conn: sqlite3.Connection, candles: CandleStore, model: LoadedPredictor
+) -> None:
+    """The approval check must not consume the only pass over the models."""
+    n = LOOKBACK + 12
+    _bars(candles, _closes(n))
+    clock = Clock(_bar_close(n - 1) + LAG)
+    MarketRecorder(conn, session=None, candles=candles, symbol="XAUUSD", timeframe=M15,
+                   context_timeframes=[], horizons=[H4], provenance=Provenance.BACKFILL,
+                   predictors=(m for m in [model]), clock=clock).tick()  # type: ignore[arg-type]  # fmt: skip
+    assert BarLog(conn).predictions("XAUUSD", "trend-m15", start=T0, end=clock.t)

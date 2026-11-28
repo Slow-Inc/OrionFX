@@ -6,9 +6,11 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 
 import pytest
+from tests.support import tracer
 
 from app.core.bet import LABEL_VERSION
 from app.core.contracts import (
@@ -16,6 +18,7 @@ from app.core.contracts import (
     ClassProbabilities,
     Confidence,
     EligibilityRecord,
+    FeatureSnapshot,
     PredictionGenerated,
     StrategyManifest,
     StrategyProposal,
@@ -34,6 +37,9 @@ from app.core.enums import (
 from app.core.ids import new_id
 from app.decision.context import DecisionContext
 from app.decision.fusion import Evidence
+from app.market_data.features import build_feature_snapshot
+from app.market_data.session import CME_GLOBEX_GC
+from app.market_data.sources import SourceRegistry
 from app.market_data.store import CandleStore
 from app.storage.db import connect, migrate
 from app.storage.registry import ArtifactRegistry
@@ -96,7 +102,8 @@ def _store(conn: sqlite3.Connection, bars: list[CandleClosed]) -> CandleStore:
     return store
 
 
-def _calibrated(now: datetime, horizon: Timeframe = M15) -> Evidence:
+def _calibrated(now: datetime, _snapshot: object = None, horizon: Timeframe = M15) -> Evidence:
+    """A replay evidence provider: it ignores the step's snapshot."""
     return Evidence(forecast=PredictionGenerated(
         prediction_id=f"pred-{now.isoformat()}", model_id="m", model_version="1",
         lineage=ForecastLineage.CHART_ONLY, horizon=horizon, horizon_bars=1, direction=Direction.UP,
@@ -153,7 +160,7 @@ def test_one_position_at_a_time_then_a_cooldown(
     conn: sqlite3.Connection, registry: ArtifactRegistry
 ) -> None:
     result = _run(conn, registry, TREND, strategies=[AlwaysUp(horizon=H1)],
-                  evidence=lambda now: _calibrated(now, H1))  # fmt: skip
+                  evidence=partial(_calibrated, horizon=H1))  # fmt: skip
     reasons = [d.reason_codes[0] for d in result.decisions if d.action is DecisionAction.WAIT]
     assert "POSITION_OPEN" in reasons and "COOLDOWN" in reasons
     for a, b in zip(result.trades, result.trades[1:], strict=False):
@@ -217,7 +224,10 @@ def test_a_trade_exits_at_its_horizon_bar_not_one_later(
 def test_a_position_open_at_the_end_is_closed_and_counted(
     conn: sqlite3.Connection, registry: ArtifactRegistry
 ) -> None:
-    h1 = {"strategies": [AlwaysUp(horizon=H1)], "evidence": lambda now: _calibrated(now, H1)}
+    h1 = {
+        "strategies": [AlwaysUp(horizon=H1)],
+        "evidence": partial(_calibrated, horizon=H1),
+    }
     first = _run(conn, registry, TREND, **h1).trades[0]
     # end the window two bars after that entry, long before its 1-hour horizon
     entry_open = first.entry_time - timedelta(minutes=15, seconds=1)
@@ -239,3 +249,65 @@ def test_negative_costs_are_refused() -> None:
     with pytest.raises(ValueError):
         CostModel(contract_size=D(100), commission_per_lot=D(0), slippage=D("-0.1"),
                   default_spread=D("0.2"))  # fmt: skip
+
+
+def test_a_replay_reads_a_bound_version_on_its_source_schedule_only(
+    conn: sqlite3.Connection, registry: ArtifactRegistry
+) -> None:
+    SourceRegistry(conn).register("v1", "dukascopy")
+    with pytest.raises(ValueError, match="validated against"):
+        _run(conn, registry, TREND[:10], session=CME_GLOBEX_GC)
+
+
+def test_each_step_snapshot_is_built_from_the_given_techniques(
+    conn: sqlite3.Connection, registry: ArtifactRegistry
+) -> None:
+    """A mutant that ignores `techniques` (always the default library) must fail."""
+    keys: list[set[str]] = []
+
+    def record(_now: datetime, snapshot: FeatureSnapshot) -> Evidence:
+        keys.append(set(snapshot.values))
+        return Evidence()
+
+    _run(conn, registry, TREND, evidence=record, techniques=tracer.TECHNIQUES)
+    full = build_feature_snapshot("XAUUSD", {M15: TREND}, TREND[-1].available_at)
+    cut = build_feature_snapshot("XAUUSD", {M15: TREND}, TREND[-1].available_at,
+                                 tracer.TECHNIQUES)  # fmt: skip
+    assert keys[-1] == set(cut.values) < set(full.values)
+
+
+def test_a_replay_given_no_schedule_reads_a_bound_version_on_its_sources(
+    conn: sqlite3.Connection, registry: ArtifactRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`session=None` is not 24/7 for a bound version: the snapshots get its schedule."""
+    from app.validation import replay as module
+
+    bound = SourceRegistry(conn).register("v1", "dukascopy")
+    used: list[object] = []
+    build = module.build_feature_snapshot
+
+    def spy(*a: object, session: object = None, **k: object) -> FeatureSnapshot:
+        used.append(session)
+        return build(*a, session=session, **k)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(module, "build_feature_snapshot", spy)
+    _run(conn, registry, TREND[:10])
+    assert used and all(s == bound for s in used)
+
+
+def test_a_replay_refuses_a_model_provider_on_another_schedule(
+    conn: sqlite3.Connection, registry: ArtifactRegistry
+) -> None:
+    """An unbound version: replay's snapshot and the model's transforms must still read
+    one schedule, or a model is scored on session features it was not trained on."""
+    from types import SimpleNamespace
+
+    from app.validation.replay import EvaluationEvidence
+
+    # only what EvaluationEvidence reads before the run starts: the card's schema
+    model = SimpleNamespace(predictor=SimpleNamespace(card=SimpleNamespace(
+        feature_schema="m02.features.v2")))  # fmt: skip
+    store = CandleStore(conn, dataset_version="v-unbound")
+    evidence = EvaluationEvidence(model, store, None)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="schedule"):
+        _run(conn, registry, TREND[:10], evidence=evidence, session=CME_GLOBEX_GC)

@@ -185,8 +185,9 @@ def test_each_snapshot_equals_one_built_from_only_the_bars_known_at_that_close(
 ) -> None:
     """Long history (more bars than any technique looks back): an early bar's snapshot
     must still see its own past, not the newest window."""
-    from app.market_data.features import build_feature_snapshot
-    from app.runtime.market_recorder import LOOKBACK
+    from app.market_data.features import DEFAULT_TECHNIQUES, build_feature_snapshot, lookback
+
+    LOOKBACK = lookback(DEFAULT_TECHNIQUES)
 
     n = LOOKBACK + 30
     _bars(candles, _closes(n))
@@ -267,3 +268,24 @@ def test_the_recorder_has_no_default_session_schedule() -> None:
 
     param = inspect.signature(MarketRecorder).parameters["session"]
     assert param.default is inspect.Parameter.empty
+
+
+def test_each_snapshot_is_built_from_the_recorders_own_techniques(
+    conn: sqlite3.Connection, candles: CandleStore
+) -> None:
+    """A mutant that ignores `techniques` (always the default library) must fail."""
+    from tests.support import tracer
+
+    from app.market_data.features import DEFAULT_TECHNIQUES, build_feature_snapshot
+
+    n = 80
+    _bars(candles, _closes(n))
+    MarketRecorder(conn, session=None, candles=candles, symbol="XAUUSD", timeframe=M15,
+                   context_timeframes=[], horizons=[H4], clock=Clock(_bar_close(n - 1) + LAG),
+                   techniques=tracer.TECHNIQUES).tick()  # fmt: skip
+    at = _bar_close(n - 1) + LAG
+    last = BarLog(conn).snapshots("XAUUSD", M15, start=T0, end=at)[-1].snapshot
+    known = {M15: candles.bars("XAUUSD", M15, as_of=at)}
+    cut = build_feature_snapshot("XAUUSD", known, at, tracer.TECHNIQUES)
+    full = build_feature_snapshot("XAUUSD", known, at, DEFAULT_TECHNIQUES)
+    assert set(last.values) == set(cut.values) < set(full.values)
