@@ -45,8 +45,8 @@ NY has the lowest cost/d, but even NY at k = 2.0 is twice the bound, with a FLAT
 ## Arithmetic: why no k in the grid can pass
 
 - V2 needs 1.07 / (k·ATR_M15) ≤ 0.10, so **k·ATR_M15 ≥ $10.70**.
-- From the k = 1.0 row, the median ATR_M15 in the era is about 1.07 / 0.524 ≈ **$2.0**.
-- So V2 needs roughly **k ≈ 10.7 / 2.0 ≈ 5**: barriers about 5 ATR_M15 from entry.
+- From the k = 1.0 row, 1.07 / 0.524 ≈ **$2.04** (strictly the reciprocal of the median of 1/ATR, which is close to the median ATR_M15).
+- So V2 needs **k ≥ about 10.7 / 2.04 ≈ 5.3**: barriers more than 5 ATR_M15 from entry, far outside the grid {1.0, 1.25, 1.5, 2.0}.
 - At an H1 horizon (4 M15 bars), the label would then be **essentially all FLAT**. The FLAT share is already 74% at k = 2.0, and the driftless model gives P(no touch) → 1 as k grows.
 - The grid stops at 2.0 by design. A wider k cannot satisfy V1 at H1, so the rule ends "non-viable", as pre-declared.
 

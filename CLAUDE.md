@@ -114,6 +114,7 @@ The freedom stops at these limits, which are not optional. The mechanism in full
   - every certified value carries the line "certified by agent under owner delegation, 2026-11-28" and a rationale;
   - **a target is never lowered after its results are seen**;
   - any change after the hash is a **new protocol version with a stated reason**;
+  - a version after a failure is judged only on data nobody read under the failed version;
   - **real money and Live stay owner-only**, and so do Live readiness thresholds and a certified `ReadinessPolicy`.
 
   The owner may revoke the delegation. The decision is recorded in ADR 0002 (`docs/adr/0002-agent-certification-of-training-protocol.md`). The mechanism is in `docs/agents/training-loop.md` §6.

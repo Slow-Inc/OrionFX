@@ -1,6 +1,6 @@
 # 0002 — Agent certification of the M04 training protocol (Shadow/Demo only)
 
-- **Status:** Accepted (owner delegation, 2026-11-28). The first protocol under it is v1, a DRAFT (`docs/research/2026-11-28-m04-protocol-v1.md`, #132).
+- **Status:** Proposed, pending the owner's approval of PR #171. It becomes Accepted only when the owner approves; until then nothing in this ADR is in force, and `CLAUDE.md` on main keeps the goalposts with the owner. The first protocol under it is v1, a DRAFT (`docs/research/2026-11-28-m04-protocol-v1.md`, #132).
 - **Area:** M04 training loop, X02 readiness, M07 model lifecycle
 - **Amends:** ADR 0001, on **who certifies** a policy version for Shadow/Demo. ADR 0001 says the owner certifies each policy version. Under this ADR the agent certifies it, by delegation. Everything else in ADR 0001 stands. ADR 0001 is not edited.
 
@@ -15,10 +15,10 @@
 
 - **What the master plan allows.** Master plan OD-07 leaves "forecast horizons/labels, training windows, strategy entry/exit rules, model readiness metrics and thresholds" to **model certification** (`docs/plans/master_planV1.1.md:955`). So these values are certifiable, not [LOCKED].
 - **What the code mints.**
-  - A READY verdict from `EvidenceStore.evaluate` issues an `x02:live-qualification:<hash>` ref (`backend/app/validation/evidence.py:20`, `:45`, `:230`).
-  - `ModelLifecycle` needs such a ref for a LIVE promotion (`backend/app/learning/lifecycle.py:339-349`, described at `:14-17`).
-  - Promotion is owner-only today (`OWNER_ACTOR`, `lifecycle.py:62`).
-  - `DEFAULT_POLICY` (`evidence.py:107`) is uncertified.
+  - A READY verdict from `EvidenceStore.evaluate` issues an `x02:live-qualification:<hash>` ref (`EvidenceStore._issue`, called from `evaluate`, in `backend/app/validation/evidence.py`).
+  - `ModelLifecycle` needs such a ref for a LIVE promotion (`ModelLifecycle.promote` in `backend/app/learning/lifecycle.py`, the `Mode.LIVE` branch).
+  - Promotion is owner-only today (`OWNER_ACTOR` in `lifecycle.py`).
+  - `DEFAULT_POLICY` (`evidence.py`) is uncertified.
 
 ## Decision
 
@@ -37,7 +37,7 @@
 
    A protocol certified under this ADR is therefore never saved as a certified `ReadinessPolicy`.
 
-   **Consequence for Shadow/Demo promotion: it is blocked until a Shadow/Demo readiness path exists.** `EvidenceStore.evaluate` returns NOT_READY under an uncertified policy (`evidence.py:151-152`) and issues its qualification only on READY (`:255`), and the only certified policy it knows mints an `x02:live-qualification:` ref. So the delegated Shadow/Demo thresholds have no verdict path today. #133 must add one that never mints a live-qualification ref: a Shadow/Demo mode on `ReadinessPolicy`, or a separate Shadow/Demo qualification ref. That code change goes through the risk-path review like any other. Until it lands, no model is promoted, and the loop can still train, evaluate and report.
+   **Consequence for Shadow/Demo promotion: no readiness verdict path exists for it yet.** `EvidenceStore.evaluate` returns NOT_READY under an uncertified policy (`POLICY_UNCERTIFIED` in `_reasons`) and issues its qualification only on READY (`_issue`), and the only certified policy it knows mints an `x02:live-qualification:` ref. So the delegated Shadow/Demo thresholds have no verdict path today. #133 must add one that never mints a live-qualification ref: a Shadow/Demo mode on `ReadinessPolicy`, or a separate Shadow/Demo qualification ref. That code change goes through the risk-path review like any other. Note what is and is not enforced today: `ModelLifecycle.promote` requires a live-qualification ref only for `Mode.LIVE`, so a Shadow/Demo promotion by the owner actor needs only evidence refs and a policy ref, and the policy-bound system actor of ADR 0001 is not built (#133). Until #133 lands, the agent promotes no model, and the loop trains, evaluates and reports.
 3. **Rules the agent must follow:**
    - every certified value rests on research **plus an advisor review**;
    - every certified value carries the line "certified by agent under owner delegation, 2026-11-28" and a rationale (its source or derivation);
