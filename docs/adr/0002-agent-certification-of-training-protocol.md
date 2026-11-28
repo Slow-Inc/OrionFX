@@ -2,7 +2,7 @@
 
 - **Status:** Accepted 2026-11-29, on the owner's instruction quoted under Context (a chat instruction, transcribed on PRD #120 by the agent: https://github.com/Slow-Inc/OrionFX/issues/120#issuecomment-7246692811). It was Proposed in PR #171. The first protocol drafted under it, v1, is NON-VIABLE at its pre-run step (`docs/research/2026-11-29-m04-v1-viability-rerun.md`), so it was never hashed.
 - **Area:** M04 training loop, X02 readiness, M07 model lifecycle
-- **Relation to ADR 0001:** **in force today**, this ADR delegates certification of the M04 **protocol versions that research claims are judged under** (targets, gates, holdout rule, budget, regime rule, labels and horizons within OD-07). It does **not** change who certifies the policy a promotion runs under: in every operative path that stays the owner (`CERTIFIERS`, Decision 2). ADR 0001's Shadow/Demo certifier would change only after an owner decision on `CERTIFIERS` (#174), so that part is a **prospective** amendment and is not operative. ADR 0001 is not edited.
+- **Relation to ADR 0001:** **in force today**, this ADR delegates certification of the M04 **protocol versions that research claims are judged under** (targets, gates, holdout rule, budget, regime rule, labels and horizons within OD-07). It does **not** change who certifies the policy a promotion runs under: in every operative path, the owner remains that certifier (`CERTIFIERS`, Decision 2). ADR 0001's Shadow/Demo certifier would change only after an owner decision on `CERTIFIERS` (#174), so that part is a **prospective** amendment and is not operative. ADR 0001 is not edited.
 
 ## Context
 
@@ -21,9 +21,9 @@
 
 - **What the master plan allows.** Master plan OD-07 leaves "forecast horizons/labels, training windows, strategy entry/exit rules, model readiness metrics and thresholds" to **model certification** (`docs/plans/master_planV1.1.md:955`). So these values are certifiable, not [LOCKED].
 - **What the code mints.**
-  - A READY verdict from `EvidenceStore.evaluate` issues an `x02:live-qualification:<hash>` ref (`EvidenceStore._issue`, called from `evaluate`, in `backend/app/validation/evidence.py`).
-  - `ModelLifecycle` needs such a ref for a LIVE promotion (`ModelLifecycle.promote` in `backend/app/learning/lifecycle.py`, the `Mode.LIVE` branch).
-  - The owner may approve any mode. `SYSTEM_ACTOR` (`lifecycle.py`) may approve only SHADOW/DEMO, and only through `Autonomy` (`app/learning/autonomy.py`) under a protocol whose certifier is in `CERTIFIERS`, which holds the owner alone.
+  - A READY verdict from `EvidenceStore.evaluate` issues an `x02:live-qualification:<hash>` ref (`EvidenceStore._issue`, `backend/app/validation/evidence.py:257`, called from `evaluate` at :255; an uncertified policy gives `POLICY_UNCERTIFIED` at :152).
+  - `ModelLifecycle` needs such a ref for a LIVE promotion (`ModelLifecycle.promote`, `backend/app/learning/lifecycle.py:391`, the `Mode.LIVE` branch).
+  - The owner may approve any mode. `SYSTEM_ACTOR` may approve only SHADOW/DEMO (`_require_approver`, `lifecycle.py:201`), and only through `Autonomy` under a protocol whose certifier is in `CERTIFIERS` (`backend/app/learning/autonomy.py:97`, refused at :206), which holds the owner alone.
   - `DEFAULT_POLICY` (`evidence.py`) is uncertified.
 
 ## Decision

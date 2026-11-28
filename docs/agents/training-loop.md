@@ -276,7 +276,8 @@ Source: `docs/research/2026-11-28-m04-quant-upgrade-proposals.md`.
 
 | Decision | Owner | Agent |
 |---|---|---|
-| Targets, Shadow/Demo readiness thresholds, holdout window: protocol certification | may revoke the delegation | ✅ certifies under ADR 0002 |
+| Targets, gates, holdout window and budget of a protocol version (research claims) | may revoke the delegation | ✅ certifies under ADR 0002 |
+| Shadow/Demo readiness thresholds | operative for promotion only once the owner admits a certifier (`CERTIFIERS`, #174) | certifies the values in the protocol; they drive no promotion today |
 | The promotion certifier (`CERTIFIERS`), Live thresholds | ✅ | proposes |
 | Features, labels, model family, hyperparameters, pipeline code | reviews by PR | ✅ within the protocol |
 | Promotion and rollback in Shadow/Demo | certifies the policy once | ✅ automatic (ADR 0001) |
