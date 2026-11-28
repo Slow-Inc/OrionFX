@@ -1,6 +1,6 @@
 # 0002 — Agent certification of the M04 training protocol (Shadow/Demo only)
 
-- **Status:** Accepted 2026-11-29, on the owner's instruction quoted under Context (recorded on PRD #120: https://github.com/Slow-Inc/OrionFX/issues/120#issuecomment-7246692811). It was Proposed in PR #171. The first protocol drafted under it, v1, is NON-VIABLE at its pre-run step (`docs/research/2026-11-29-m04-v1-viability-rerun.md`), so it was never hashed.
+- **Status:** Accepted 2026-11-29, on the owner's instruction quoted under Context (a chat instruction, transcribed on PRD #120 by the agent: https://github.com/Slow-Inc/OrionFX/issues/120#issuecomment-7246692811). It was Proposed in PR #171. The first protocol drafted under it, v1, is NON-VIABLE at its pre-run step (`docs/research/2026-11-29-m04-v1-viability-rerun.md`), so it was never hashed.
 - **Area:** M04 training loop, X02 readiness, M07 model lifecycle
 - **Amends:** ADR 0001, on **who certifies** a policy version for Shadow/Demo. ADR 0001 says the owner certifies each policy version. Under this ADR the agent certifies it, by delegation. Everything else in ADR 0001 stands. ADR 0001 is not edited.
 
@@ -23,7 +23,7 @@
 - **What the code mints.**
   - A READY verdict from `EvidenceStore.evaluate` issues an `x02:live-qualification:<hash>` ref (`EvidenceStore._issue`, called from `evaluate`, in `backend/app/validation/evidence.py`).
   - `ModelLifecycle` needs such a ref for a LIVE promotion (`ModelLifecycle.promote` in `backend/app/learning/lifecycle.py`, the `Mode.LIVE` branch).
-  - Promotion is owner-only today (`OWNER_ACTOR` in `lifecycle.py`).
+  - The owner may approve any mode. `SYSTEM_ACTOR` (`lifecycle.py`) may approve only SHADOW/DEMO, and only through `Autonomy` (`app/learning/autonomy.py`) under a protocol whose certifier is in `CERTIFIERS`, which holds the owner alone.
   - `DEFAULT_POLICY` (`evidence.py`) is uncertified.
 
 ## Decision
@@ -43,14 +43,16 @@
 
    A protocol certified under this ADR is therefore never saved as a certified `ReadinessPolicy`.
 
-   **Consequence for Shadow/Demo promotion: no readiness verdict path exists for it yet.** `EvidenceStore.evaluate` returns NOT_READY under an uncertified policy (`POLICY_UNCERTIFIED` in `_reasons`) and issues its qualification only on READY (`_issue`), and the only certified policy it knows mints an `x02:live-qualification:` ref. So the delegated Shadow/Demo thresholds have no verdict path today. #133 must add one that never mints a live-qualification ref: a Shadow/Demo mode on `ReadinessPolicy`, or a separate Shadow/Demo qualification ref. That code change goes through the risk-path review like any other. Note what is and is not enforced today: `ModelLifecycle.promote` requires a live-qualification ref only for `Mode.LIVE`, so a Shadow/Demo promotion by the owner actor needs only evidence refs and a policy ref, and the policy-bound system actor of ADR 0001 is not built (#133). Until #133 lands, the agent promotes no model, and the loop trains, evaluates and reports.
+   **Consequence for Shadow/Demo promotion: no readiness verdict path exists for it yet.** `EvidenceStore.evaluate` returns NOT_READY under an uncertified policy (`POLICY_UNCERTIFIED` in `_reasons`) and issues its qualification only on READY (`_issue`), and the only certified policy it knows mints an `x02:live-qualification:` ref. So the delegated Shadow/Demo thresholds have no verdict path today. A path that never mints a live-qualification ref is still to build: a Shadow/Demo mode on `ReadinessPolicy`, or a separate Shadow/Demo qualification ref. That code change goes through the risk-path review like any other. #133 merged the loop (`app/learning/autonomy.py`) with readiness as a `ClaimLedger` port. The ledger wiring and the Shadow/Demo readiness verdict are not built, and `CERTIFIERS` is owner-only, so nothing promotes: the loop trains, evaluates and reports.
+
+   **`CERTIFIERS` is not delegated.** A protocol certified under this ADR is refused by `Autonomy` (`PROTOCOL_UNCERTIFIED`): it governs the research claim, not promotion. Widening `CERTIFIERS` is an owner decision (#174) and is not delegated here. This is also stated in the acceptance record on #120.
 3. **Rules the agent must follow:**
    - every certified value rests on research **plus an advisor review**;
    - every certified value carries the line "certified by agent under owner delegation, 2026-11-28" and a rationale (its source or derivation);
    - **a target is never lowered after its results are seen**;
    - a change after the hash is a **new protocol version with a stated reason**;
    - a version after a failure is judged only on data nobody read under the failed version.
-4. **Revocation.** The owner may revoke or narrow the delegation at any time. Until then, ADR 0001's promotion mechanics apply with the agent as the certifier for Shadow/Demo.
+4. **Revocation.** The owner may revoke or narrow the delegation at any time. Until then, the agent certifies protocol versions for Shadow/Demo research claims. Promotion under ADR 0001 still needs a certifier in `CERTIFIERS` (the owner).
 
 ## Alternatives considered
 
@@ -63,11 +65,11 @@
 ## Consequences
 
 - **Docs.** `CLAUDE.md` ("Training-loop research autonomy") and `docs/agents/training-loop.md` (§6, §8, §9) state the delegation and its limits. The protocol v1 draft carries the certification line and a rationale for each value.
-- **Code.** The delegation itself needs no code change, but using it does: the Shadow/Demo readiness path in Decision 2 (#133).
+- **Code.** The delegation itself needs no code change. Promotion would need the Shadow/Demo readiness path in Decision 2, the ledger wiring, and an owner decision on `CERTIFIERS` (#174).
   - The ADR 0001 system actor and its four refusal tests still apply.
   - "Certified policy" in that work means certified under this ADR for Shadow/Demo.
   - `DEFAULT_POLICY` stays uncertified for Live.
-- **Audit.** Every certified protocol version records its certifier ("agent under owner delegation, 2026-11-28"), its hash, and its research and advisor evidence.
+- **Audit.** Every certified protocol version records its certifier ("agent under owner delegation, 2026-11-28", the date of the delegation), its hash, and its research and advisor evidence.
 - **Risk.** The agent both runs the research and certifies the goalposts. The rules in Decision 3 are the guard: pre-registration before data, no lowering after results, a counted budget, and a single-use holdout. They make that dual role auditable, but not independent. That residual risk is why Live stays owner-only.
 
 ---
@@ -99,14 +101,16 @@
 
    protocol ที่ agent รับรองจึงไม่ถูกบันทึกเป็น `ReadinessPolicy` ที่รับรองแล้ว
 
-   **ผลต่อการ promote ขึ้น Shadow/Demo: ตอนนี้ยังไม่มีเส้นทางให้ verdict ของ readiness สำหรับ Shadow/Demo** `EvidenceStore.evaluate` คืน NOT_READY เมื่อ policy ยังไม่ถูกรับรอง (`POLICY_UNCERTIFIED` ใน `_reasons`) และออก qualification ก็ต่อเมื่อได้ READY เท่านั้น (`_issue`) ส่วน policy ที่รับรองแล้วตัวเดียวที่มันรู้จักจะออก ref แบบ `x02:live-qualification:` เกณฑ์ Shadow/Demo ที่มอบให้จึงยังไม่มีทางได้ verdict #133 ต้องเพิ่มเส้นทางที่ไม่ออก ref แบบ live-qualification เลย โดยเป็นโหมด Shadow/Demo บน `ReadinessPolicy` หรือ ref สำหรับ Shadow/Demo แยกต่างหาก และการแก้โค้ดนี้ต้องผ่านรีวิว risk path ตามปกติ สิ่งที่บังคับใช้อยู่ตอนนี้คือ `ModelLifecycle.promote` ต้องมี ref แบบ live-qualification เฉพาะ `Mode.LIVE` เท่านั้น การ promote ขึ้น Shadow/Demo โดย owner actor จึงต้องการแค่ evidence ref และ policy ref และ system actor ที่ผูกกับ policy ตาม ADR 0001 ก็ยังไม่ได้สร้าง (#133) จนกว่า #133 จะเสร็จ agent จะไม่ promote model ใด ส่วน loop ยัง train ประเมิน และรายงานผลได้
+   **ผลต่อการ promote ขึ้น Shadow/Demo: ตอนนี้ยังไม่มีเส้นทางให้ verdict ของ readiness สำหรับ Shadow/Demo** `EvidenceStore.evaluate` คืน NOT_READY เมื่อ policy ยังไม่ถูกรับรอง (`POLICY_UNCERTIFIED` ใน `_reasons`) และออก qualification ก็ต่อเมื่อได้ READY เท่านั้น (`_issue`) ส่วน policy ที่รับรองแล้วตัวเดียวที่มันรู้จักจะออก ref แบบ `x02:live-qualification:` เกณฑ์ Shadow/Demo ที่มอบให้จึงยังไม่มีทางได้ verdict ยังต้องสร้างเส้นทางที่ไม่ออก ref แบบ live-qualification เลย โดยเป็นโหมด Shadow/Demo บน `ReadinessPolicy` หรือ ref สำหรับ Shadow/Demo แยกต่างหาก และการแก้โค้ดนี้ต้องผ่านรีวิว risk path ตามปกติ #133 merge ตัว loop (`app/learning/autonomy.py`) แล้ว โดย readiness เป็นแค่ port ของ `ClaimLedger` ยังไม่ได้ต่อสาย ledger ยังไม่มี verdict readiness สำหรับ Shadow/Demo และ `CERTIFIERS` มีแค่ owner จึงไม่มีอะไรถูก promote ตัว loop ทำได้แค่ train ประเมิน และรายงานผล
+
+   **`CERTIFIERS` ไม่ได้มอบให้** protocol ที่ agent รับรองภายใต้ ADR นี้จะถูก `Autonomy` ปฏิเสธ (`PROTOCOL_UNCERTIFIED`) มันใช้กับ claim ของงาน research ไม่ใช่กับการ promote การขยาย `CERTIFIERS` เป็นการตัดสินใจของ owner (#174) และไม่ได้มอบไว้ใน ADR นี้
 3. **กติกา:**
    - ทุกค่าต้องมาจาก research และผ่านการทบทวนโดย advisor
    - ทุกค่าต้องมีบรรทัด "certified by agent under owner delegation, 2026-11-28" พร้อมเหตุผล (ที่มาหรือวิธีคำนวณ)
    - ห้ามลดเป้าหลังเห็นผล
    - ถ้าแก้หลัง hash ต้องออก version ใหม่และระบุเหตุผล
    - version ที่ออกหลังจากล้มเหลวต้องตัดสินบนข้อมูลที่ยังไม่มีใครอ่านภายใต้ version ก่อนหน้า
-4. owner ถอนหรือจำกัดการมอบอำนาจได้ทุกเมื่อ
+4. owner ถอนหรือจำกัดการมอบอำนาจได้ทุกเมื่อ ระหว่างนี้ agent รับรอง protocol version สำหรับ claim ของงาน research ใน Shadow/Demo ส่วนการ promote ตาม ADR 0001 ยังต้องมีผู้รับรองที่อยู่ใน `CERTIFIERS` (owner)
 
 **ทางเลือกที่ไม่เลือก:**
 - **owner รับรองทุก version:** ทำให้ loop ทำงานเองไม่ได้
@@ -114,7 +118,7 @@
 - **มอบโดยไม่มีกติกา:** เป้าอาจถูกเลื่อนได้โดยไม่มีใครเห็น
 
 **ผลที่ตามมา:**
-- ตัวการมอบอำนาจเองไม่ต้องแก้โค้ด แต่การนำไปใช้ต้องแก้ คือเส้นทาง readiness สำหรับ Shadow/Demo ตามข้อ 2 (#133)
+- ตัวการมอบอำนาจเองไม่ต้องแก้โค้ด ส่วนการ promote ต้องมีเส้นทาง readiness สำหรับ Shadow/Demo ตามข้อ 2, การต่อสาย ledger และการตัดสินใจของ owner เรื่อง `CERTIFIERS` (#174)
 - `DEFAULT_POLICY` ยังไม่ถูกรับรองสำหรับ Live
 - ทุก protocol version บันทึกผู้รับรอง, hash และหลักฐาน
 - **ความเสี่ยงที่เหลือ:** agent เป็นทั้งผู้วิจัยและผู้กำหนดเป้า กติกาในข้อ 3 ทำให้ตรวจสอบย้อนหลังได้ แต่ไม่ได้ทำให้เป็นอิสระต่อกัน Live จึงยังเป็นของ owner
