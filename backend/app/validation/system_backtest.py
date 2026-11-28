@@ -122,10 +122,9 @@ ACTOR = "x02-system-backtest"
 SETTINGS = EngineSettings(holder=ACTOR)
 BASELINE_STRATEGY = "random_entry"
 NO_TRADE = "NO_TRADE"
-"""The flag #128 adds as `QualityFlag.NO_TRADE` (not on this branch yet): a bar filled flat
-from minutes with no trade. It is not a market quote, so the step keeps the last quote,
-which goes stale: M05 decides nothing and M06 refuses entries on it (QUOTE_STALE), while
-its exits still run at the last price."""
+"""`QualityFlag.NO_TRADE` (#128): a bar filled flat from minutes with no trade. It is not a
+market quote, so the step keeps the last quote, which goes stale: M05 decides nothing and
+M06 refuses entries on it (QUOTE_STALE), while its exits still run at the last price."""
 HISTORY = timedelta(days=420)
 """Calendar days read before the window for the regime tags (252 + 20 trading days)."""
 SIMPLIFICATIONS = (
@@ -190,6 +189,11 @@ class BacktestCost:
     slippage per fill, and the round-trip commission per unit."""
     scale: PriceScale | None = None
     """f(t) for a ratio-adjusted series; None is f = 1."""
+
+    def __post_init__(self) -> None:
+        u = self.unit
+        if min(u.spread, u.slippage, u.commission) < 0:
+            raise ValueError("costs cannot be negative: a cost never helps a trade")
 
     def factor(self, t: datetime) -> Decimal:
         return D(1) if self.scale is None else self.scale.at(t)

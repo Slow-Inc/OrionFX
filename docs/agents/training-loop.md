@@ -348,7 +348,7 @@ All four were open before #127; each is now **[built]** in #127 (branch `feat/12
 4. The loop decides.
 5. M06 ticks again.
 
-**M06 is used as it is.** That covers the Profit Target, basket trailing, the AI exit (the CLOSE_ALL latch), the drawdown lock and the Emergency Stop. No risk rule, threshold or exit was changed.
+**M06 is used as it is.** No risk rule, threshold or exit was changed. Tests pin the Profit Target, the drawdown lock and the Emergency Stop through the harness; basket trailing and the AI exit (the CLOSE_ALL latch) are wired through the same engine but not yet tested here (#172).
 
 **Costs (`BacktestCost`).**
 - **Fills.** A fill is the bar close, worse by the spread on the ask side and by the slippage on every fill. Each deal pays commission.

@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -382,3 +383,41 @@ def test_the_evaluation_loop_refuses_a_file_database(tmp_path: Path) -> None:
             _EvaluationLoop(conn, model=lambda _now, _snap: None)  # type: ignore[arg-type]
     finally:
         conn.close()
+
+
+def test_a_cost_with_a_negative_component_is_refused() -> None:
+    """A cost never helps a trade: a negative spread, slippage or commission is refused."""
+    from app.core.bet import UnitCost
+    from app.validation.system_backtest import BacktestCost, CostMode
+
+    for bad in ({"spread": D(-1)}, {"slippage": D(-1)}, {"commission": D(-1)}):
+        unit = UnitCost(**{"spread": D("0.8"), "slippage": D("0.1"), "commission": D("0.07"),
+                           **bad})  # fmt: skip
+        with pytest.raises(ValueError, match="negative"):
+            BacktestCost(CostMode.STRESSED, unit)
+
+
+def test_an_opened_holdout_is_stepped_from_its_start_with_lookback_in_the_unread_slice(
+    conn: sqlite3.Connection,
+) -> None:
+    """The seal checks the first stepped bar (protocol v1 §3): a window starting at the
+    holdout runs although its warm-up bars lie in the unread slice; one starting a bar
+    earlier, inside the slice, is refused even with an opening."""
+    from tests.support.seal import Opened
+
+    from app.market_data.sources import HOLDOUT, Sealed, SourceRegistry
+
+    step = timedelta(minutes=15)
+    model = constant_model(conn, favour=Direction.UP, cutoff=HOLDOUT[0] - (A + 2) * step)
+    for version, first in (("at-holdout", HOLDOUT[0]), ("in-slice", HOLDOUT[0] - step)):
+        bars = generate(Scenario.STRONG_TREND, start=first - A * step, bars=A + 8)
+        candles = store(conn, bars, version)
+        SourceRegistry(conn).register(version, "dukascopy-xauusd")
+        run = partial(run_system_backtest, candles, model=model,
+                      strategies=[Always(Direction.UP)], spec=_spec(bars, 4), code_sha="test",
+                      opening=Opened())  # fmt: skip
+        if version == "in-slice":
+            with pytest.raises(Sealed, match="unread slice"):
+                run()
+        else:
+            assert run().steps == 4
