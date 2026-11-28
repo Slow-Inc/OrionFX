@@ -184,7 +184,7 @@ The synthetic scenarios (`validation/scenarios.py`) are behaviour tests. They ne
 ## 6. The claim protocol (anti-overfitting)
 
 A **protocol version** is a hashed record saved before the first run of a claim [built #132 machinery: `validation/protocol.py`, a full sha256 of canonical JSON; the certified values themselves live in the protocol document, not in code]. It holds:
-- the targets [PROPOSED; certified by the owner];
+- the targets [certified by the agent under owner delegation, ADR 0002; never lowered after results];
 - the configuration space and the iteration budget (20);
 - the regime rule;
 - the fold plan;
@@ -245,7 +245,7 @@ Which estimator a gate uses, and on which sample, is a protocol value.
 2. **Write a short hypothesis** in `docs/research/` before running anything.
 3. **Explore on development data only**, inside the declared budget.
 4. **If it helps, ship it as a normal unit of work:** issue → TDD → T4 gates → PR. Generated code is untrusted until reviewed. It runs with no credentials.
-5. **Turn a result into a claim** only through a new protocol version. The owner certifies any change to targets or thresholds; the agent may propose them, with evidence.
+5. **Turn a result into a claim** only through a new protocol version. The agent certifies it under ADR 0002 (research plus an advisor review, a stated reason, never lowering a target after results); the owner may revoke that delegation.
 6. **Record the outcome either way.** Failures are evidence too, and wrong numbers go to errata.
 
 ## 8a. Research backlog (ordered; each item is an arm, never a shortcut)
@@ -276,7 +276,9 @@ Source: `docs/research/2026-11-28-m04-quant-upgrade-proposals.md`.
 
 | Decision | Owner | Agent |
 |---|---|---|
-| Targets, readiness thresholds, holdout window, policy certification | ✅ | proposes |
+| Targets, gates, holdout window and budget of a protocol version (research claims) | may revoke the delegation | ✅ certifies under ADR 0002 |
+| Shadow/Demo readiness thresholds | operative for promotion only once the owner admits a certifier (`CERTIFIERS`, #174) | certifies the values in the protocol; they drive no promotion today |
+| The promotion certifier (`CERTIFIERS`), Live thresholds | ✅ | proposes |
 | Features, labels, model family, hyperparameters, pipeline code | reviews by PR | ✅ within the protocol |
 | Promotion and rollback in Shadow/Demo | certifies the policy once | ✅ automatic (ADR 0001) |
 | Real-money Live | ✅ only | never |
@@ -393,14 +395,14 @@ All four were open before #127; each is now **[built]** in #127 (branch `feat/12
 
 ## 12. The autonomous champion/candidate loop (#133)
 
-**Status:** [built #133]. A risk path (promotion, approval, the live forecast), so it needs an independent review before merge. **Nothing promotes today:** the `ClaimLedger` and `ModelArtifacts` ports are not wired to #132's run log, and a promotion needs a certified protocol. Who may certify one for Shadow/Demo is ADR 0002, pending the owner's approval (PR #171). Modules: `app/learning/autonomy.py` (the loop), `app/runtime/autonomy.py` (the runtime wiring), `app/learning/lifecycle.py` (the system actor), migration `0017_learning_autonomy.sql`. Tests: `tests/unit/learning/test_autonomy.py`, `tests/unit/learning/test_lifecycle_system.py`, `tests/integration/test_autonomy_runtime.py`. It is not wired into `serve` yet: that waits on the MT5 adapter (#17), like the recorder.
+**Status:** [built #133]. A risk path (promotion, approval, the live forecast), so it needs an independent review before merge. **Nothing promotes today:** the `ClaimLedger` and `ModelArtifacts` ports are not wired to #132's run log, and a promotion needs a certified protocol. ADR 0002 (Accepted 2026-11-29) lets the agent certify protocol versions for Shadow/Demo research claims; it does **not** add the agent to `CERTIFIERS`, so an agent-certified protocol never drives a promotion. Modules: `app/learning/autonomy.py` (the loop), `app/runtime/autonomy.py` (the runtime wiring), `app/learning/lifecycle.py` (the system actor), migration `0017_learning_autonomy.sql`. Tests: `tests/unit/learning/test_autonomy.py`, `tests/unit/learning/test_lifecycle_system.py`, `tests/integration/test_autonomy_runtime.py`. It is not wired into `serve` yet: that waits on the MT5 adapter (#17), like the recorder.
 
 **SHADOW and DEMO only.** Every step acts as `SYSTEM_ACTOR` (`m07.autonomy`).
 - The loop refuses any account mode outside SHADOW/DEMO. The mode is read through an injected reader, because `TradingConfig` cannot say LIVE today.
 - The lifecycle refuses LIVE to the system actor. The system actor never replaces, restores, renews or withdraws an approval that names LIVE: the owner's Live champion is out of its reach.
 - The loop never mints `x02:live-qualification:` and never saves a `ReadinessPolicy` (ADR 0002 Decision 2). Its policy ref is `protocol:<hash>`.
 
-**Ports** onto #132's run log (`validation/runlog.py`, on main), not wired yet. **Who may certify:** `CERTIFIERS`, the owner only (ADR 0001); a protocol certified by anyone else is refused (`PROTOCOL_UNCERTIFIED`). ADR 0002 (PR #171) would add the agent, through a reviewed change after the owner approves it. **A winner against the owner's Live champion** is rejected (`CHAMPION_IS_OWNER_LIVE`), and a refused judgment never stops the pass.
+**Ports** onto #132's run log (`validation/runlog.py`, on main), not wired yet. **Who may certify:** `CERTIFIERS`, the owner only (ADR 0001); a protocol certified by anyone else is refused (`PROTOCOL_UNCERTIFIED`). ADR 0002 is Accepted but does not delegate this set: changing `CERTIFIERS` is owner-only (#174). **A winner against the owner's Live champion** is rejected (`CHAMPION_IS_OWNER_LIVE`), and a refused judgment never stops the pass.
 - `ClaimLedger`:
   - `certified(hash)`, the registered, hash-verified protocol (`RunLog.protocol`) with its `certified_by` and its named values;
   - `holdout_consumed(hash)` (`RunLog.holdout_consumed`);

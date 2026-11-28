@@ -795,8 +795,8 @@ def test_llm_output_and_m06_are_out_of_the_promotion_path(module: object) -> Non
 
 
 def test_a_protocol_the_owner_did_not_certify_is_refused(w: World) -> None:
-    """ADR 0001: the owner certifies the policy. An agent certifier (ADR 0002) is refused
-    until the owner approves that ADR, which changes `CERTIFIERS` through review."""
+    """ADR 0001: the owner certifies the policy. ADR 0002 lets the agent certify research
+    claims but does not delegate `CERTIFIERS`, so an agent-certified protocol is refused."""
     w.candidate("2")
     w.ledger.protocols[HASH] = CertifiedProtocol("agent under owner delegation, 2026-11-28",
                                                  VALUES)  # fmt: skip
