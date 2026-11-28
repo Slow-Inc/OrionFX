@@ -296,7 +296,9 @@ def test_an_opened_recorder_never_records_the_unread_slice(conn: sqlite3.Connect
     recorder states where its pass starts, so the seal can see it."""
     from tests.support.seal import Opened
 
+    from app.core.contracts import HealthUpdated
     from app.market_data.sources import HOLDOUT, UNREAD_SLICE, SourceRegistry
+    from app.storage.journal import Journal, payload_as
 
     SourceRegistry(conn).register("sealed", "dukascopy-xauusd")
     candles = CandleStore(conn, dataset_version="sealed")
@@ -312,4 +314,8 @@ def test_an_opened_recorder_never_records_the_unread_slice(conn: sqlite3.Connect
                          context_timeframes=[], horizons=[H4], provenance=Provenance.BACKFILL,
                          clock=Clock(HOLDOUT[0]), opening=Opened())  # fmt: skip
     rec.tick()
+    # refused by the seal, not by some other failure that also writes nothing
+    (event,) = Journal(conn).recent(["health.updated"])
+    health = payload_as(event, HealthUpdated)
+    assert health.status.value == "DEGRADED" and health.detail == "market recorder: Sealed"
     assert _rows(conn, "learning_snapshots") == []

@@ -186,7 +186,8 @@ def run_viability(
     symbol: str = "XAUUSD",
 ) -> ViabilityResult:
     registry = SourceRegistry(conn)
-    require_unsealed(registry.source_of(dataset_version), era_end, start=era_start)
+    # A bound source, as `export_dataset` requires: an unbound version would skip the seal.
+    require_unsealed(registry.require(dataset_version)[0], era_end, start=era_start)
     session = registry.resolve_schedule(dataset_version, None)
     store = _Preloaded(conn, dataset_version, symbol, era_start - WARMUP, era_end)
     m15 = store.loaded[Timeframe.M15]

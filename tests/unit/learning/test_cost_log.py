@@ -65,3 +65,11 @@ def test_the_spread_profile_is_a_median_per_month_and_utc_hour_before_the_seal()
             _m1(datetime(2024, 1, 2, tzinfo=UTC), "7")]  # sealed  # fmt: skip
     profile = spread_profile(rows, sealed_from=datetime(2023, 11, 28, tzinfo=UTC))
     assert profile == {(2023, 3, 14): D("0.4"), (2023, 3, 15): D("0.9")}
+
+
+def test_a_minute_at_the_seal_itself_is_never_read() -> None:
+    seal = datetime(2023, 11, 28, tzinfo=UTC)
+    rows = [_m1(seal - timedelta(minutes=1), "0.2"), _m1(seal, "9.0")]
+    (row,) = era_costs(rows, [], sealed_from=seal)
+    assert row.median_spread == D("0.2")
+    assert all(v == D("0.2") for v in spread_profile(rows, sealed_from=seal).values())

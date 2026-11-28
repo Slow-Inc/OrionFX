@@ -130,3 +130,23 @@ def test_cost_d_uses_k_times_atr_and_the_pick_is_the_smallest_passing_k(
     both, v1_only = SimpleNamespace(v1=True, v2=True), SimpleNamespace(v1=True, v2=False)
     per_k = {D("2.0"): both, D("1.25"): both, D("1.0"): v1_only}
     assert ViabilityResult("v", ERA, H1, per_k).pick == D("1.25")  # type: ignore[arg-type]
+
+
+def test_an_unbound_version_is_refused_rather_than_read_past_the_seal(
+    conn: sqlite3.Connection,
+) -> None:
+    """Without a data source the seal cannot apply, so the run refuses, as the export does."""
+    from app.market_data.sources import UnknownSource
+
+    with pytest.raises(UnknownSource):
+        _run(conn, dataset_version="unbound")
+
+
+def test_new_york_hours_are_the_ny_session_even_inside_london_hours() -> None:
+    """08:00-17:00 New York local is NY, checked before London (March: UTC-5, UTC+0)."""
+    from app.validation.viability import _session_of
+
+    assert _session_of(datetime(2023, 3, 1, 13, tzinfo=UTC)) == "ny"  # 08:00 NY, 13:00 London
+    assert _session_of(datetime(2023, 3, 1, 12, 59, tzinfo=UTC)) == "london"
+    assert _session_of(datetime(2023, 3, 1, 21, 59, tzinfo=UTC)) == "ny"  # 16:59 NY
+    assert _session_of(datetime(2023, 3, 1, 22, tzinfo=UTC)) == "asia"

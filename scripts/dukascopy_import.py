@@ -1,6 +1,7 @@
 """Fetch Dukascopy XAUUSD M1 candles into the local cache, then import them (#128).
 
-Owner decision 2026-11-28: Dukascopy XAUUSD is the primary corpus. Two steps, so the slow,
+Owner decision 2026-11-28: Dukascopy is the spread source and gap fill (HistData is the bulk
+corpus). Two steps, so the slow,
 polite download can run in any order while the import stays in time order:
 
     uv run python scripts/dukascopy_import.py fetch --start 2022-01-01 --end 2026-11-28
@@ -25,6 +26,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from app.core.bet import STRESSED_COST
 from app.core.enums import Timeframe
 from app.learning.cost_log import era_costs
 from app.market_data.dukascopy import (
@@ -51,9 +53,6 @@ REFERENCE_RANGE = (Decimal(1990), Decimal(2100))
 """Gold's record near $2,070 on 2020-08-06 [from memory, not a cited source]. The
 neighbouring months (July ~$1,780, September ~$1,930) and a wrong divisor (x10) fall
 outside it, so a pass checks both the price scale and the 0-based month."""
-STRESSED_SPREAD, STRESSED_TOTAL = Decimal("0.80"), Decimal("1.07")
-"""`STRESSED_COST` on the #129 branch (spread 0.80; spread + 2 slippage + commission 1.07).
-TODO(#129): import `app.core.bet.STRESSED_COST` once #129 merges onto this branch."""
 
 
 def _utc(d: date) -> datetime:
@@ -121,8 +120,9 @@ def run_import(args: argparse.Namespace) -> None:
     m15 = store.bars("XAUUSD", Timeframe.M15, as_of=sealed, after=_utc(args.start) - timedelta(1))
     rows = era_costs(source.m1_bars(_utc(args.start), min(_utc(args.end), sealed)), m15,
                      sealed_from=sealed)  # fmt: skip
-    print(f"spread per era (before {sealed.date()}), STRESSED_COST spread {STRESSED_SPREAD},"
-          f" total {STRESSED_TOTAL}:")  # fmt: skip
+    total = STRESSED_COST.fills + STRESSED_COST.commission
+    print(f"spread per era (before {sealed.date()}), STRESSED_COST spread"
+          f" {STRESSED_COST.spread}, total {total}:")  # fmt: skip
     for r in rows:
         print(f"  {r.era}: minutes={r.minutes} median_spread={r.median_spread}"
               f" median_spread/ATR_M15={r.median_spread_over_atr}")  # fmt: skip
