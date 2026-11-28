@@ -6,6 +6,7 @@ import ast
 import json
 import math
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from tests.support.training_rows import FEATURES, TINY
 from app.core.bet import LABEL_VERSION
 from app.learning import trainer
 from app.learning.evaluation import class_prior, fold_report, mda
+from app.learning.labels import barrier_label_version
 from app.learning.trainer import LeakSuspected, TrainedModel, examples, train, uniqueness
 from app.prediction.adapters import lightgbm_native
 from app.prediction.card import BRIER
@@ -274,3 +276,21 @@ def test_the_cutoff_counts_only_labels_the_model_read() -> None:
 def test_the_class_prior_is_weighted_when_weights_are_given() -> None:
     prior = class_prior(np.array([0, 1]), np.array([3.0, 1.0]))
     assert np.allclose(prior, [0.75, 0.25, 0.0])
+
+
+def test_a_config_trains_on_its_own_barrier_width_label_and_refuses_another() -> None:
+    """Protocol v2 labels at a wider barrier (#132): the config names the label version,
+    so rows labelled at another k are refused rather than mixed in."""
+    wide = barrier_label_version(Decimal("5.5"))
+    assert wide == f"{LABEL_VERSION}.k550"
+    rows = training_rows.rows()
+    for r in rows:
+        for lab in r["barrier_labels"].values():
+            if lab is not None:
+                lab["label_version"] = wide
+    with pytest.raises(ValueError, match="labelled"):
+        examples(rows, TINY, "train")
+    cfg = TINY.model_copy(update={"label_version": wide})
+    assert len(examples(rows, cfg, "train")) > 0
+    model = train(rows, cfg, dataset_ref=D_REF, code_commit="test")
+    assert model.card(model_id="m", model_version="1", evidence_refs=["x"]).label_version == wide

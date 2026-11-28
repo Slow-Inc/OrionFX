@@ -68,11 +68,17 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from app.core.bet import TARGET_ATR
 from app.core.contracts import FeatureSnapshot, NewsAssessment
 from app.core.enums import Timeframe
 from app.core.time import live
 from app.learning.bars import BarLog, BarOutcome, Horizon, Provenance, SnapshotRow
-from app.learning.labels import LABEL_VERSION, LabelStats, TripleBarrierLabel, label_at
+from app.learning.labels import (
+    LabelStats,
+    TripleBarrierLabel,
+    barrier_label_version,
+    label_at,
+)
 from app.learning.lifecycle import (
     RATE_Q,
     DatasetManifest,
@@ -210,12 +216,14 @@ def export_dataset(
     transforms: bool = False,
     session: SessionSchedule | None,
     opening: HoldoutToken | None = None,
+    barrier_k: Decimal = TARGET_ATR,
 ) -> DatasetManifest:
     """Write the dataset to `out`, register its manifest, and return it. `session` (no
     default, so a caller always states it): the schedule the caller expects the barrier
     labels and transforms to be read on. Each version is read on its registered source's
     schedule (as the recorder is); a different `session` is refused, and None accepts the
     source's."""
+    label_version = barrier_label_version(barrier_k)
     hs = sorted(horizons, key=horizon_key)
     longest = max(h.length for h in hs)
     if embargo < longest:
@@ -248,7 +256,8 @@ def export_dataset(
         atr = s.values.get(ATR_M15)
         barriers = {horizon_key(h): label_at(stores[snap.dataset_version], symbol, s.as_of,
                                              atr, h, now=window_end,
-                                             session=schedules[snap.dataset_version])
+                                             session=schedules[snap.dataset_version],
+                                             k=barrier_k)
                     for h in hs}  # fmt: skip
         ends = [b.ends_at for b in barriers.values() if b is not None]
         member = _membership(s, plan, longest, ends)
@@ -276,7 +285,7 @@ def export_dataset(
         source_refs=[*(f"learning_snapshots:{symbol}:{timeframe.value}:{v}:{feature_schema}:{tag}"
                        for v in sources),
                      *(f"learning_outcomes:{horizon_key(h)}" for h in hs),
-                     f"labels:{LABEL_VERSION}",
+                     f"labels:{label_version}",
                      *(f"session:{sid}" for sid in sorted({_schedule_id(x)
                                                           for x in schedules.values()})),
                      *([f"transforms:{TRANSFORM_SCHEMA}"] if transforms else []),

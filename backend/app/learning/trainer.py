@@ -102,6 +102,8 @@ class LightGBMConfig(ContractModel):
     early_stopping_rounds: int = 100
     inner_validation_fraction: float = Field(default=0.15, gt=0, lt=1)
     calibrator: Literal["temperature"] = "temperature"
+    label_version: str = LABEL_VERSION
+    """The barrier label the rows must carry (`barrier_label_version`, #132)."""
 
     @property
     def label(self) -> str:
@@ -173,8 +175,9 @@ def examples(
         values = [r["features"].get(k) for k in config.features]
         if label is None or None in values:
             continue
-        if label["label_version"] != LABEL_VERSION:
-            raise ValueError(f"rows are labelled {label['label_version']}, not {LABEL_VERSION}")
+        if label["label_version"] != config.label_version:
+            raise ValueError(f"rows are labelled {label['label_version']},"
+                             f" not {config.label_version}")  # fmt: skip
         xs.append([float(v) for v in values])
         ys.append(adapter.CLASSES.index(label["outcome"]))
         starts.append(_epoch(r["as_of"]))
@@ -282,11 +285,11 @@ class TrainedModel:
             lineage=ForecastLineage.CHART_ONLY, feature_schema=TRANSFORM_SCHEMA,
             required_features=c.features, feature_ranges=self.feature_ranges,
             horizon=c.horizon, horizon_bars=c.horizon_bars,
-            semantics=f"P(UP, DOWN, FLAT) of {LABEL_VERSION} over {c.horizon_bars}"
+            semantics=f"P(UP, DOWN, FLAT) of {c.label_version} over {c.horizon_bars}"
                       f" {c.horizon.value} bar(s): LightGBM multiclass, the mean of"
                       f" {len(c.seeds)} seeds, temperature-scaled on the validation split",
             calibrated=True, validation=self.validation, evidence_refs=evidence_refs,
-            label_version=LABEL_VERSION, training_cutoff=self.training_cutoff,
+            label_version=c.label_version, training_cutoff=self.training_cutoff,
             weights_hash=sha256_ref(self.weights), training=self.training,
         )  # fmt: skip
 
@@ -337,7 +340,7 @@ def train(
     bundle = {
         "format": adapter.FORMAT, "classes": list(adapter.CLASSES),
         "features": config.features, "feature_schema": TRANSFORM_SCHEMA,
-        "label_version": LABEL_VERSION, "training_cutoff": cutoff.isoformat(),
+        "label_version": config.label_version, "training_cutoff": cutoff.isoformat(),
         "training": record.model_dump(mode="json"), "config": config.as_json,
         "temperature": repr(temperature),
         "boosters": [{"seed": s, "sha256": sha256_ref(t.encode()), "model": t}
