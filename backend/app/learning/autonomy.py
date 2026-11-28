@@ -95,9 +95,10 @@ class AutonomyRefused(Exception):
 
 
 CERTIFIERS: frozenset[str] = frozenset({OWNER_ACTOR})
-"""Who may certify a protocol this loop acts on. ADR 0001, in force: the owner. ADR 0002
-(PR #171) would add the agent under the owner's delegation; this set changes only through a
-reviewed PR after the owner approves that ADR."""
+"""Who may certify a protocol this loop acts on: the owner (ADR 0001). ADR 0002 lets the
+agent certify the protocols research claims are judged under, but it does NOT delegate this
+set: an agent-certified protocol drives no promotion. Changing it is an owner decision (#174),
+made through a reviewed PR."""
 
 
 @dataclass(frozen=True)
