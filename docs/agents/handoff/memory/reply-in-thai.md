@@ -12,5 +12,5 @@ metadata:
 
 Every message to the user is written in Thai. Only identifiers (paths, commands, labels, branch names) stay in English.
 
-**Why:** the user asked for Thai at the start ("ตอบเป็นภาษาไทย") and then had to repeat "คุยเป็นภาษาไทยเท่านั้น" after a summary went out in English on 2026-11-27.
-**How to apply:** before every prose reply, especially the first one after a long stretch of English tool output or templates, check that it is Thai.
+**Why:** the user asked for Thai at the start ("ตอบเป็นภาษาไทย") and then had to repeat "คุยเป็นภาษาไทยเท่านั้น" after a summary went out in English on 2026-11-27. It happened again on 2026-11-28: the session read the memory and the handoff, which both say "Reply in Thai", and still sent its first status report in English.
+**How to apply:** the first reply of a session counts too, as do mid-run status lines and the end-of-turn summary. Before every prose reply, especially the first one after a long stretch of English tool output or templates, check that it is Thai.
