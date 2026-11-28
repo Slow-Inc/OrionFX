@@ -181,8 +181,8 @@ The synthetic scenarios (`validation/scenarios.py`) are behaviour tests. They ne
 
 ## 6. The claim protocol (anti-overfitting)
 
-A **protocol version** is a hashed record saved before the first run of a claim [built #132 machinery: `validation/protocol.py`, a full sha256 of canonical JSON; the certified values themselves live in the protocol document, not in code]. It holds:
-- the targets [PROPOSED; certified by the owner];
+A **protocol version** is a hashed record saved before the first run of a claim [built #132 machinery: `validation/protocol.py`, a full sha256 of canonical JSON; the certified values themselves live in the protocol document, not in code]. Protocol v1 is drafted in `docs/research/2026-11-28-m04-protocol-v1.md` (DRAFT; hashed once the data source and range are fixed). It holds:
+- the targets. They are certified by the agent under the owner's delegation of 2026-11-28, which takes effect only when the owner approves ADR 0002 (PR #171; see "Certification" below);
 - the configuration space and the iteration budget (20);
 - the regime rule;
 - the fold plan;
@@ -201,6 +201,17 @@ Rules, adopted from mip-research (PRD #120):
 8. **Keep errata.** Evidence can be marked withdrawn, corrected, unconfirmed or superseded.
 9. **Say who verified.** Every report states what was verified and by whom.
 10. **Stop rule.** If the budget runs out before the targets are met, stop and report. Never lower the targets.
+
+**Certification (owner delegation, 2026-11-28; ADR 0002).** The owner delegated certification of the M04 targets and protocol to the agent: do not ask, deliberate rigorously, and start the training loop. The exact quote is in protocol v1. The delegation has these rules:
+- every certified value rests on research plus an advisor review;
+- every certified value carries the line "certified by agent under owner delegation, 2026-11-28" and a rationale;
+- a target is never lowered after its results are seen;
+- any change after the hash is a new protocol version with a stated reason;
+- the delegation covers **Shadow/Demo qualification only**. Real money and Live stay owner-only.
+
+**Readiness** is judged per subject: `EvidenceStore` qualifies only subjects common to every run [built #126].
+- `DEFAULT_POLICY` stays uncertified, so the verdict is NOT_READY. Shadow/Demo promotion needs a readiness path that mints no live-qualification ref; until #133 adds it, no model is promoted (ADR 0002 decision 2).
+- The protocol is deliberately **not** saved as a certified `ReadinessPolicy`, because a READY verdict mints an `x02:live-qualification:` ref, and Live is outside the delegation. Readiness thresholds for Live stay with the owner.
 
 **What the #132 machinery builds** (built #132 machinery, not yet wired into a trainer or the system backtest):
 
@@ -224,7 +235,6 @@ The ECE estimators are stated in `claimstats`:
 
 Which estimator a gate uses, and on which sample, is a protocol value.
 
-**Readiness** is judged per subject: `EvidenceStore` qualifies only subjects common to every run [built #126]. `DEFAULT_POLICY` is uncertified, so the verdict is NOT_READY until the owner certifies thresholds.
 
 ## 7. Deployment and the closed loop (ADR 0001)
 
@@ -243,7 +253,7 @@ Which estimator a gate uses, and on which sample, is a protocol value.
 2. **Write a short hypothesis** in `docs/research/` before running anything.
 3. **Explore on development data only**, inside the declared budget.
 4. **If it helps, ship it as a normal unit of work:** issue → TDD → T4 gates → PR. Generated code is untrusted until reviewed. It runs with no credentials.
-5. **Turn a result into a claim** only through a new protocol version. The owner certifies any change to targets or thresholds; the agent may propose them, with evidence.
+5. **Turn a result into a claim** only through a new protocol version. Under the 2026-11-28 delegation (§6), the agent certifies Shadow/Demo targets and thresholds, with research plus an advisor review. It never lowers a target after seeing results, and states the reason for every new version. Live thresholds stay with the owner.
 6. **Record the outcome either way.** Failures are evidence too, and wrong numbers go to errata.
 
 ## 8a. Research backlog (ordered; each item is an arm, never a shortcut)
@@ -260,7 +270,7 @@ Source: `docs/research/2026-11-28-m04-quant-upgrade-proposals.md`.
 | 0 | **EV and the label price the same event.** EV assumes a symmetric ±`TARGET_ATR`·ATR_M15 bet (`fusion.expected_value`). Triple-barrier barriers, the treatment of FLAT, the horizon and any meta-label P(win) must match it, or EV must change with them. | #129 | [done: tb.v2, literal EV, policy-0.5] |
 | 1 | **Session and liquidity features** from the gold bars: distance to the previous session's high and low, the London/NY volatility ratio, spread anomalies. | #129 | [done] |
 | 2 | **Uniqueness weights and time decay.** Pre-register whether claim metrics are weighted. Time decay is a hyperparameter inside the budget. | #130 | uniqueness weights [built #130]; time decay [planned] |
-| 3 | **Horizon M15–H1 as configs.** Watch label overlap. | #130/#132 | [planned] |
+| 3 | **Horizon and barrier width.** Protocol v1 pins B0 at H1. A horizon move cannot cure the viability triggers, but the barrier width can.<br>- k is chosen in the pre-run step from {1.0, 1.25, 1.5, 2.0}·ATR_M15: the smallest k that meets FLAT ≤ 60% and median stressed cost/d ≤ 0.10 on the most recent development era.<br>- It ships as `m07.labels.tb.v2.k…` and as a `TARGET_ATR` change, before the hash.<br>- It is not a counted config.<br>- A horizon beyond H1 needs a Change Request (v2).<br>See protocol v1 §6. | #129/#132 | [planned] |
 | 4 | **Volatility-model WAIT gate.** Block-only, following the `NEWS_VETO` pattern. New evidence contract. Baseline is persistence plus the M02 regime rule. | #139 | [planned] |
 | 5 | **Meta-labeling arm.** Predictor-port contract change. Needs an evaluation path for strategy eligibility over history (the same seam as #127). The dataset pins the strategy rule hash. | #140 | [planned] |
 | 6 | **Cross-market data-only symbols** (XAGUSD and a USD proxy). Schema bump, never tradable, one session schedule per symbol. Admitted only with a live source. Measure the skew between the training feed and the serving feed. | #141 | [planned] |
@@ -274,7 +284,8 @@ Source: `docs/research/2026-11-28-m04-quant-upgrade-proposals.md`.
 
 | Decision | Owner | Agent |
 |---|---|---|
-| Targets, readiness thresholds, holdout window, policy certification | ✅ | proposes |
+| Protocol targets, gates, holdout window and budget, for Shadow/Demo qualification | delegated to the agent (2026-11-28); may revoke | ✅ certifies, under the §6 delegation rules |
+| Readiness thresholds that qualify Live, and a certified `ReadinessPolicy` | ✅ | proposes |
 | Features, labels, model family, hyperparameters, pipeline code | reviews by PR | ✅ within the protocol |
 | Promotion and rollback in Shadow/Demo | certifies the policy once | ✅ automatic (ADR 0001) |
 | Real-money Live | ✅ only | never |
