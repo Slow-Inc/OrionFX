@@ -182,7 +182,7 @@ The synthetic scenarios (`validation/scenarios.py`) are behaviour tests. They ne
 ## 6. The claim protocol (anti-overfitting)
 
 A **protocol version** is a hashed record saved before the first run of a claim [built #132 machinery: `validation/protocol.py`, a full sha256 of canonical JSON; the certified values themselves live in the protocol document, not in code]. Protocol v1 is drafted in `docs/research/2026-11-28-m04-protocol-v1.md` (DRAFT; hashed once the data source and range are fixed). It holds:
-- the targets. They are certified by the agent under the owner's delegation of 2026-11-28 (see "Certification" below);
+- the targets. They are certified by the agent under the owner's delegation of 2026-11-28, which takes effect only when the owner approves ADR 0002 (PR #171; see "Certification" below);
 - the configuration space and the iteration budget (20);
 - the regime rule;
 - the fold plan;

@@ -40,7 +40,7 @@ The bound is 0.10. The closest any k comes is a median cost/d of 0.26, at k = 2.
 
 NY has the lowest cost/d, but even NY at k = 2.0 is twice the bound, with a FLAT share of 77%.
 
-**Dual-touch rate.** It is about 0.1–0.4% in every group, under the 1% switch. The exclusion bias is small.
+**Dual-touch rate.** It is about 0.1–0.4% in every group. The exclusion bias is therefore small.
 
 ## Arithmetic: why no k in the grid can pass
 
