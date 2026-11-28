@@ -2,7 +2,7 @@
 
     uv run python scripts/viability.py --db hd.db --version hd-xau-v1 \\
         [--era-start 2022-01-01] [--era-end 2023-11-28] [--horizon H1] \\
-        [--k 1.0,1.25,1.5,2.0] [--out viability]
+        [--horizon-bars 1] [--k 1.0,1.25,1.5,2.0] [--out viability]
 
 Reads only the given SQLite file (bars of one dataset version), never past the seal
 (`require_unsealed`: the era must end by 2023-11-28). Writes `<out>.json` and `<out>.md`,
@@ -34,6 +34,12 @@ def main() -> None:
     p.add_argument("--era-start", type=_utc, default=_utc("2022-01-01"))
     p.add_argument("--era-end", type=_utc, default=_utc("2023-11-28"))
     p.add_argument("--horizon", type=Timeframe, default=Timeframe.H1)
+    p.add_argument(
+        "--horizon-bars",
+        type=int,
+        default=1,
+        help="label window length in --horizon bars (protocol v2 grid)",
+    )
     p.add_argument("--k", default="1.0,1.25,1.5,2.0")
     p.add_argument("--out", type=Path, default=Path("viability"))
     args = p.parse_args()
@@ -41,8 +47,9 @@ def main() -> None:
         raise SystemExit(f"{args.db} does not exist")
     conn = connect(args.db)
     t0 = time.perf_counter()
+    horizon = Horizon(args.horizon, args.horizon_bars)
     result = run_viability(conn, dataset_version=args.version, era_start=args.era_start,
-                           era_end=args.era_end, horizon=Horizon(args.horizon, 1),
+                           era_end=args.era_end, horizon=horizon,
                            ks=[Decimal(k) for k in args.k.split(",")])  # fmt: skip
     data = result.to_json()
     data["seconds"] = round(time.perf_counter() - t0, 1)

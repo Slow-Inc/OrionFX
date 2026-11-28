@@ -42,9 +42,11 @@ from zoneinfo import ZoneInfo
 from app.core.bet import STRESSED_COST, cost_over_atr
 from app.core.contracts import CandleClosed
 from app.core.enums import Timeframe
+from app.core.time import TIMEFRAME_DURATION
 from app.learning.bars import Horizon
 from app.learning.labels import K, LabelStats, TripleBarrierLabel, label_at
 from app.market_data.features import ATR_M15, DEFAULT_TECHNIQUES
+from app.market_data.session import SessionSchedule, next_slot
 from app.market_data.sources import SourceRegistry, require_unsealed
 from app.market_data.store import CandleStore
 from app.market_data.techniques.indicators import observe
@@ -175,6 +177,16 @@ def _session_of(t: datetime) -> str:
     return "asia"
 
 
+def _window_end(session: SessionSchedule | None, as_of: datetime, horizon: Horizon) -> datetime:
+    """When the label window opened at `as_of` ends, walking the session's open M15 slots
+    as `label_at` does: a window that spans a closure ends later than wall-clock time."""
+    step = TIMEFRAME_DURATION[Timeframe.M15]
+    slot = as_of - step
+    for _ in range(horizon.length // step):
+        slot = next_slot(session, slot, step)
+    return slot + step
+
+
 def run_viability(
     conn: sqlite3.Connection,
     *,
@@ -195,7 +207,7 @@ def run_viability(
     points: list[tuple[datetime, Decimal | None]] = []
     for bar in m15:
         as_of = bar.close_time
-        if bar.open_time < era_start or as_of + horizon.length > era_end:
+        if bar.open_time < era_start or _window_end(session, as_of, horizon) > era_end:
             continue
         if session is not None and not session.is_open(as_of):
             continue  # the bar closing at the break: not a tradable decision point
