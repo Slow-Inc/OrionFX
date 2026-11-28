@@ -116,6 +116,10 @@ class Claim:
     system_tier: bool
     holdout: bool
     evidence_refs: tuple[str, ...]
+    readiness: bool
+    """The per-subject readiness verdict for Demo (ADR 0001 decision 2), from a Shadow/Demo
+    readiness path that never mints an `x02:live-qualification:` ref (ADR 0002 decision 2).
+    No default: a ledger that cannot say refuses."""
 
 
 @dataclass(frozen=True)
@@ -125,10 +129,10 @@ class Check:
 
 
 class ClaimLedger(Protocol):
-    """A port onto #132's run log (`app/validation/runlog.py`, on main; not wired here yet). `RunLog.protocol` and
-    `holdout_consumed` map directly; `RunLog` records neither the holdout's verdict nor
-    which config it was opened for, so `claim` needs that once it lands, and
-    `spot_parity` needs the spot feed (#17)."""
+    """A port onto #132's run log (`app/validation/runlog.py`, on main; not wired here
+    yet). `RunLog.protocol` and `holdout_consumed` map directly. `RunLog` records neither
+    the holdout's verdict, the readiness verdict nor which config it was opened for, so
+    `claim` needs those once wired, and `spot_parity` needs the spot feed (#17)."""
 
     def certified(self, protocol_hash: str) -> CertifiedProtocol | None:
         """The registered protocol with this hash, re-verified; None if unregistered."""
@@ -486,7 +490,8 @@ class Autonomy:
                 reasons.append("CLAIM_OF_ANOTHER_CONFIG")
             for tier, passed in (("MODEL_TIER", claim.model_tier),
                                  ("SYSTEM_TIER", claim.system_tier),
-                                 ("HOLDOUT", claim.holdout)):  # fmt: skip
+                                 ("HOLDOUT", claim.holdout),
+                                 ("READINESS", claim.readiness)):  # fmt: skip
                 if not passed:
                     reasons.append(f"{tier}_NOT_PASSED")
         parity = self._ledger.spot_parity(protocol_hash, card.ref)
@@ -729,7 +734,7 @@ class Autonomy:
             champion=None if tenure is None else tenure[0],
             since=None if tenure is None else tenure[1],
             approved_until=None if record is None else record.expires_at,
-            shadowing=self.shadowing(), recent=self.history()[-recent:],
+            shadowing=self.shadowing(), recent=self.history()[-recent:] if recent else [],
         )  # fmt: skip
 
 

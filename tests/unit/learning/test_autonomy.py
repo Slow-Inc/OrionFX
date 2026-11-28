@@ -97,7 +97,7 @@ class Ledger:
     consumed: set[str] = field(default_factory=lambda: {HASH})
     claims: dict[str, Claim] = field(
         default_factory=lambda: {
-            HASH: Claim(CONFIG, True, True, True, ("x02:run:wf", "x02:run:holdout"))
+            HASH: Claim(CONFIG, True, True, True, ("x02:run:wf", "x02:run:holdout"), readiness=True)
         }
     )
     parity: dict[tuple[str, str], Check] = field(default_factory=dict)
@@ -304,10 +304,11 @@ def test_a_candidate_whose_holdout_is_not_consumed_is_refused(w: World) -> None:
 
 
 @pytest.mark.parametrize(("claim", "reason"), [
-    (Claim(CONFIG, False, True, True, ()), "MODEL_TIER_NOT_PASSED"),
-    (Claim(CONFIG, True, False, True, ()), "SYSTEM_TIER_NOT_PASSED"),
-    (Claim(CONFIG, True, True, False, ()), "HOLDOUT_NOT_PASSED"),
-    (Claim("sha256:" + "f" * 64, True, True, True, ()), "CLAIM_OF_ANOTHER_CONFIG"),
+    (Claim(CONFIG, False, True, True, (), readiness=True), "MODEL_TIER_NOT_PASSED"),
+    (Claim(CONFIG, True, False, True, (), readiness=True), "SYSTEM_TIER_NOT_PASSED"),
+    (Claim(CONFIG, True, True, False, (), readiness=True), "HOLDOUT_NOT_PASSED"),
+    (Claim("sha256:" + "f" * 64, True, True, True, (), readiness=True), "CLAIM_OF_ANOTHER_CONFIG"),
+    (Claim(CONFIG, True, True, True, (), readiness=False), "READINESS_NOT_PASSED"),
     (None, "NO_CLAIM"),
 ])  # fmt: skip
 def test_the_full_evidence_set_is_required(w: World, claim: Claim | None, reason: str) -> None:
@@ -471,7 +472,9 @@ def test_a_changed_protocol_refuses_the_promotion(w: World) -> None:
 def test_admission_is_checked_again_at_promotion(w: World) -> None:
     _admitted(w)
     w.predict("2", T0, 400, SHARP)
-    w.ledger.claims[HASH] = Claim(CONFIG, True, True, False, ())  # an erratum on the holdout
+    w.ledger.claims[HASH] = Claim(
+        CONFIG, True, True, False, (), readiness=True
+    )  # an erratum on the holdout
     w.now = T0 + 90 * DAY
     [rejected] = w.loop.step(mode=Mode.DEMO)
     assert rejected.action is Action.REJECT and "HOLDOUT_NOT_PASSED" in rejected.reasons

@@ -232,10 +232,10 @@ Which estimator a gate uses, and on which sample, is a protocol value.
 
 | Step | Mechanism | Status |
 |---|---|---|
-| Candidate | A model that passes every tier under a certified policy is proposed through `ModelLifecycle.propose_candidate`, then submitted to the loop (`Autonomy.submit`), which admits it to shadow only with the full evidence set. | [built] #61 (lifecycle); admission [built #133], see §12 |
-| Shadow scoring | The candidate's recorded predictions run beside the champion's on live bars; only the champion's forecast is journaled. The comparison is paired on forward LIVE bars with a known tb.v2 label. | [built #133], see §12 |
-| Promotion | A **policy-bound system actor** (`SYSTEM_ACTOR`) promotes to Shadow/Demo only under the certified protocol hash with the full evidence set, once per candidate, after the pre-declared window. LIVE stays owner-only. | [built #133], see §12 |
-| Rollback | Automatic on a kill switch: back to the previous champion, or to no model (M05 waits). It never rolls forward to an unqualified model, and a killed model never comes back on its own. | [built #133], see §12 |
+| Candidate | A model that passes every tier under a certified policy is proposed through `ModelLifecycle.propose_candidate`, then submitted to the loop (`Autonomy.submit`), which admits it to shadow only with the full evidence set. | [built] #61 (lifecycle); admission [built #133, not wired], see §12 |
+| Shadow scoring | The candidate's recorded predictions run beside the champion's on live bars; only the champion's forecast is journaled. The comparison is paired on forward LIVE bars with a known tb.v2 label. | [built #133, not wired: nothing promotes yet], see §12 |
+| Promotion | A **policy-bound system actor** (`SYSTEM_ACTOR`) promotes to Shadow/Demo only under the certified protocol hash with the full evidence set, once per candidate, after the pre-declared window. LIVE stays owner-only. | [built #133, not wired: nothing promotes yet], see §12 |
+| Rollback | Automatic on a kill switch: back to the previous champion, or to no model (M05 waits). It never rolls forward to an unqualified model, and a killed model never comes back on its own. | [built #133, not wired: nothing promotes yet], see §12 |
 | Drift | `psi` per feature above RETRAIN_PSI [PROPOSED] recommends a retrain (#61). Under a champion, PSI above the protocol's `autonomy.psi_max` kills it (§12). Retraining opens a **new protocol version** evaluated on forward data only. | psi [built] #61; kill switch [built #133]; retrain trigger [not built] |
 | Independent safety | M06 checks registry eligibility itself, so whoever promoted a model or strategy, a missing, expired or revoked approval is refused. | [planned #121] (BLK-04) |
 
@@ -430,6 +430,7 @@ All four were open before #127; each is now **[built]** in #127 (branch `feat/12
 - the claim is the card's own config (`card.training.config_hash`), with the model tier, the system tier and the holdout passed;
 - spot parity passed;
 - `label_version` is `LABEL_VERSION` and the policy's (None is refused), and `feature_schema` is the policy's;
+- the per-subject readiness verdict for Demo passed (ADR 0001 decision 2), from a Shadow/Demo readiness path that mints no live-qualification ref;
 - the card is the registered one;
 - the version was never submitted before.
 
