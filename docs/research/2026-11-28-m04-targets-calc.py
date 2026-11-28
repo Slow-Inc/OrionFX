@@ -143,7 +143,9 @@ for k in [1.0, 1.25, 1.5, 2.0]:
 print(f"holdout months for 1,260 trades at 2 trades/day: {1260 / (2 * 252) * 12:.0f}")
 
 # --- values protocol v1 states (§3); a formula edit that changes them fails here ---
-assert math.ceil(((1.645 + 0.8416) / 0.07) ** 2) == 1262, "§3: 1,260 trades at N = 1, SR 0.07"
+assert math.ceil(((1.645 + 0.8416) / 0.07) ** 2) == 1262, (
+    "§3: 1,262 exact (the protocol rounds to 1,260) at N = 1, SR 0.07"
+)
 assert round(1260 / (2 * 252) * 12) == 30, (
     "§3: the 30-month holdout at 2 trades a day (printed above)"
 )

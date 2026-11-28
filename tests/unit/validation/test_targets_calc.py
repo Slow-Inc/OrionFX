@@ -12,5 +12,8 @@ SCRIPT = Path(__file__).parents[3] / "docs" / "research" / "2026-11-28-m04-targe
 def test_the_targets_calculation_still_yields_the_protocol_values() -> None:
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        runpy.run_path(str(SCRIPT), run_name="__main__")
+        ns = runpy.run_path(str(SCRIPT), run_name="__main__")
     assert out.getvalue().rstrip().endswith("pinned protocol values: ok")
+    # The same values, checked here too, so deleting the script's asserts fails CI.
+    assert ns["math"].ceil(((1.645 + 0.8416) / 0.07) ** 2) == 1262
+    assert "months for 1,260 trades at 2 trades/day: 30" in out.getvalue()

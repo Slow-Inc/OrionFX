@@ -68,6 +68,8 @@
 
 ## ภาษาไทย
 
+**สถานะ:** Proposed รอเจ้าของ repo อนุมัติ PR #171 จะเป็น Accepted ก็ต่อเมื่อเจ้าของ repo อนุมัติแล้ว ก่อนหน้านั้นไม่มีข้อใดใน ADR นี้มีผล และ `CLAUDE.md` บน main ยังให้เป้าหมายเป็นของเจ้าของ repo
+
 **บริบท:**
 - ADR 0001 ให้ system actor promote และ rollback model ใน Shadow/Demo ได้ แต่ต้องอยู่ภายใต้ policy ที่ **owner** รับรอง และถ้ามี version ใหม่ต้องให้ owner รับรองอีกครั้ง
 - วันที่ **2026-11-28** owner มอบอำนาจการรับรองนี้ให้ agent ด้วยคำว่า "ไม่ต้องถามผม ให้ทำการพิจารณาอย่างเข้มข้นแล้วเริ่ม loop training ได้เลย"
@@ -89,6 +91,8 @@
    - การตัดสินใจเรื่องเงินจริงทั้งหมด
 
    protocol ที่ agent รับรองจึงไม่ถูกบันทึกเป็น `ReadinessPolicy` ที่รับรองแล้ว
+
+   **ผลต่อการ promote ขึ้น Shadow/Demo: ตอนนี้ยังไม่มีเส้นทางให้ verdict ของ readiness สำหรับ Shadow/Demo** `EvidenceStore.evaluate` คืน NOT_READY เมื่อ policy ยังไม่ถูกรับรอง (`POLICY_UNCERTIFIED` ใน `_reasons`) และออก qualification ก็ต่อเมื่อได้ READY เท่านั้น (`_issue`) ส่วน policy ที่รับรองแล้วตัวเดียวที่มันรู้จักจะออก ref แบบ `x02:live-qualification:` เกณฑ์ Shadow/Demo ที่มอบให้จึงยังไม่มีทางได้ verdict #133 ต้องเพิ่มเส้นทางที่ไม่ออก ref แบบ live-qualification เลย โดยเป็นโหมด Shadow/Demo บน `ReadinessPolicy` หรือ ref สำหรับ Shadow/Demo แยกต่างหาก และการแก้โค้ดนี้ต้องผ่านรีวิว risk path ตามปกติ สิ่งที่บังคับใช้อยู่ตอนนี้คือ `ModelLifecycle.promote` ต้องมี ref แบบ live-qualification เฉพาะ `Mode.LIVE` เท่านั้น การ promote ขึ้น Shadow/Demo โดย owner actor จึงต้องการแค่ evidence ref และ policy ref และ system actor ที่ผูกกับ policy ตาม ADR 0001 ก็ยังไม่ได้สร้าง (#133) จนกว่า #133 จะเสร็จ agent จะไม่ promote model ใด ส่วน loop ยัง train ประเมิน และรายงานผลได้
 3. **กติกา:**
    - ทุกค่าต้องมาจาก research และผ่านการทบทวนโดย advisor
    - ทุกค่าต้องมีบรรทัด "certified by agent under owner delegation, 2026-11-28" พร้อมเหตุผล (ที่มาหรือวิธีคำนวณ)
@@ -103,7 +107,7 @@
 - **มอบโดยไม่มีกติกา:** เป้าอาจถูกเลื่อนได้โดยไม่มีใครเห็น
 
 **ผลที่ตามมา:**
-- ไม่ต้องแก้โค้ดเพื่อการมอบอำนาจนี้
+- ตัวการมอบอำนาจเองไม่ต้องแก้โค้ด แต่การนำไปใช้ต้องแก้ คือเส้นทาง readiness สำหรับ Shadow/Demo ตามข้อ 2 (#133)
 - `DEFAULT_POLICY` ยังไม่ถูกรับรองสำหรับ Live
 - ทุก protocol version บันทึกผู้รับรอง, hash และหลักฐาน
 - **ความเสี่ยงที่เหลือ:** agent เป็นทั้งผู้วิจัยและผู้กำหนดเป้า กติกาในข้อ 3 ทำให้ตรวจสอบย้อนหลังได้ แต่ไม่ได้ทำให้เป็นอิสระต่อกัน Live จึงยังเป็นของ owner
