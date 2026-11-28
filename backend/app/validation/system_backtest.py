@@ -46,7 +46,7 @@ import sqlite3
 import time as wallclock
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -811,13 +811,17 @@ def run_system_backtest(
     if classifier is None:
         raise ValueError("name the regime classifier (a function): the manifest records it")
     t0 = wallclock.perf_counter()
+    sources = SourceRegistry(candles.conn)
+    # One schedule everywhere (#127 parity): a bound version reads on its source's
+    # schedule, as the recorder, the export and replay do; another one given is refused.
+    spec = replace(spec, session=sources.resolve_schedule(candles.dataset_version, spec.session))
+    # The holdout seal (#128), as the export applies it: the stepped window [start, end).
+    # The lookback history before `start` is a causal input, not evaluation (protocol §3).
+    require_unsealed(sources.source_of(candles.dataset_version), spec.end, start=spec.start,
+                     opening=opening)  # fmt: skip
     guarded = _PointInTime(candles)
     tf = spec.timeframe
     known_by = spec.end + TIMEFRAME_DURATION[tf] + AVAILABILITY_SLACK
-    # The holdout seal (#128), as the export and the recorder apply it: the window steps
-    # [start, end). The lookback history before `start` is a causal input, not evaluation.
-    require_unsealed(SourceRegistry(candles.conn).source_of(candles.dataset_version),
-                     known_by, start=spec.start, opening=opening)  # fmt: skip
     history = candles.bars(spec.symbol, tf, as_of=known_by, after=spec.start - HISTORY)
     driving = [b for b in history if spec.start <= b.open_time < spec.end]
     if not driving:

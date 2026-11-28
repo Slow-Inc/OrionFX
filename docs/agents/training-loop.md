@@ -174,7 +174,7 @@ The VM is given no broker, LLM or GitHub credentials. `--env` is never used, so 
    - expectancy after costs, PF, max DD and trade count;
    - open positions at fold end and refused trades, reported separately.
 
-   Two costs are measured, not assumed: M06's deal scan and the 30 s staleness rule after a DENY (#121). [built #131 on `feat/131-system-backtest`, unmerged, independent review pending; see §11]
+   Two costs are measured, not assumed: M06's deal scan and the 30 s staleness rule after a DENY (#121). [built #131; independent review done, see §11]
 
    **A backtest is not a real-market result.** It is the system's behaviour on stored bars under the simplifications it lists, and never a profit claim.
 3. **Shadow/Demo on the real market.** These are the same metrics on forward data. The only renewable evidence. [blocked #17]
@@ -359,7 +359,7 @@ All four were open before #127; each is now **[built]** in #127 (branch `feat/12
 **NO_TRADE bars (#128)** bring no quote. The last quote goes stale, so M05 decides nothing on such a bar and M06 refuses entries on it. Exits still run, at the unchanged price, so a NO_TRADE bar never triggers an entry or an exit by itself.
 
 **Point in time.**
-- Every bar read goes through a guard that fails the run with `LookAhead`.
+- Every bar read by the loop, the model and the experience log goes through a guard that fails the run with `LookAhead`. The setup read of the history window is filtered by open time and `known_at` instead.
 - Regime tags see only trading days that have ended.
 - Bars after the window do not change the output.
 

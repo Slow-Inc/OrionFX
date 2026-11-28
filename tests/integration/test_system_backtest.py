@@ -421,3 +421,39 @@ def test_an_opened_holdout_is_stepped_from_its_start_with_lookback_in_the_unread
                 run()
         else:
             assert run().steps == 4
+
+
+def test_a_window_ending_at_the_holdout_end_runs_with_an_opening(conn: sqlite3.Connection) -> None:
+    """The seal checks the stepped window [start, end), as the export does: the last bar's
+    availability just after the holdout end is not a read past it."""
+    from tests.support.seal import Opened
+
+    from app.market_data.sources import HOLDOUT, SourceRegistry
+
+    step = timedelta(minutes=15)
+    bars = generate(Scenario.STRONG_TREND, start=HOLDOUT[1] - (A + 4) * step, bars=A + 4)
+    candles = store(conn, bars, "to-end")
+    SourceRegistry(conn).register("to-end", "dukascopy-xauusd")
+    model = constant_model(conn, favour=Direction.UP, cutoff=bars[0].open_time)
+    spec = _spec(bars, 4)
+    assert spec.end == HOLDOUT[1]
+    result = run_system_backtest(candles, model=model, strategies=[Always(Direction.UP)],
+                                 spec=spec, code_sha="test", opening=Opened())  # fmt: skip
+    assert result.steps == 4
+
+
+def test_the_session_is_the_bound_sources_schedule(conn: sqlite3.Connection) -> None:
+    """One schedule for the model's transforms, the loop and the regime buckets (#127
+    parity): a bound version reads on its source's schedule, and another is refused."""
+    from app.market_data.session import CME_GLOBEX_GC, XAUUSD_NY_1700
+    from app.market_data.sources import SourceRegistry
+
+    bars = generate(Scenario.STRONG_TREND, start=T0, bars=A + 8)
+    candles = store(conn, bars, "bound")
+    SourceRegistry(conn).register("bound", "dukascopy")
+    model = constant_model(conn, favour=Direction.UP, cutoff=T0)
+    run = partial(run_system_backtest, candles, model=model, strategies=[Always(Direction.UP)],
+                  code_sha="test")  # fmt: skip
+    assert run(spec=_spec(bars, 4)).manifest.spec.session == XAUUSD_NY_1700
+    with pytest.raises(ValueError, match="validated against"):
+        run(spec=_spec(bars, 4, session=CME_GLOBEX_GC))
