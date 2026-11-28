@@ -8,15 +8,19 @@
 
 ## M04 training-loop batch: #127–#134 merged; protocol v1 non-viable (2026-11-28/29, AFK; OpenCode review loop and independent subagent reviews per PR)
 
-**Goal:** finish the training pipeline and run the M04 loop to an honest outcome (GOAL in `docs/agents/handoff`, PRD #120).
+**Goal:** finish the training pipeline and run the M04 loop to an honest outcome (PRD #120).
 
 **Shipped (squash commits on main):**
 - #165 (#127) `2ffaf4f`: the tracer and its seams.
-- #148 (#143) `332ed44`: the OpenCode setup checklist.
+- #154 (#129) `929a623`: triple-barrier labels tb.v2, stationary transforms and three-class EV.
+- #155 (#132) `795fcc6`: the claim protocol record, run log, holdout and claim statistics.
+- #153 (#134) `996d0d0`: the Colab runner with scanned bundles and verified artifact import.
 - #168 (#130) `36df214`: the LightGBM trainer with fold selection, the native artifact and the trusted adapter.
 - #170 (#128) `2e39649`: the HistData and Dukascopy sources, the seal (an opened window states its start), the cost log, viability, and HTTP tests against a local server.
 - #173 (#131) `816f6db`: the system backtest. It applies the seal on [start, end), resolves one session schedule, and binds an opened holdout to its protocol hash.
 - #175 (#133) `273db3b`: the autonomy loop. Only the owner certifies, Demo needs a readiness verdict, and the owner's Live champion is never touched. Its ports are unwired, so nothing promotes.
+- Outside the range, also merged: #148 (#143) `332ed44`, the OpenCode setup checklist.
+- #154, #155 and #153 merged earlier on 2026-11-28, before the handoff this session resumed from. The Validated and Gates lines below cover the six PRs merged this session.
 - #130, #131 and #133 were ported onto main by cherry-picking their own commits and merging that tree with `git commit-tree`, so no force-push was needed.
 
 **Validated:**
@@ -28,10 +32,10 @@
 
 **Open:**
 - **Owner decisions:** #171 (protocol v1 and ADR 0002 delegation; the agent does not merge it), #150, `.env`.
-- **Follow-ups:** #159, #167, #169, #172, #174 (including the certifier-wiring blocker), #176 (gap fill).
+- **Follow-ups:** #159, #167, #169, #172, #174 (including the certifier-wiring blocker), #176 (gap fill), #178 (the import report audits bars past the seal).
 
-**Gates, per item:**
-- `simplify` did not run as its own pass on any of the five code PRs (declared `not-run`).
+**Gates (batch-level, for the five code PRs merged this session: #165, #168, #170, #173, #175):**
+- `simplify` did not run as its own pass on any of them (declared `not-run`).
 - code-review, scrutinize and security-review ran as independent subagent prompts, not as the skills themselves.
 - verify ran on every item.
 

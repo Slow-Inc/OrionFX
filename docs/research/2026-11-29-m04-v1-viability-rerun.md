@@ -1,6 +1,7 @@
 # Protocol v1 pre-run viability, rerun from reviewed code: NON-VIABLE
 
-- **Status:** SNAPSHOT (2026-11-29). Price and label statistics only: no model was trained or scored, and nothing after the seal (2023-11-28) was read.
+- **Status:** SNAPSHOT (2026-11-29). Price and label statistics only: no model was trained or scored, and every price, label and cost statistic below stops at the seal (2023-11-28).
+- **Seal disclosure.** The importer fetches whole calendar years and stores everything by design (`scripts/histdata_import.py:16`: the seal limits what may be read afterwards). So the throwaway Colab DB also held 2023-11-28 → 2023-12-31, the first month of the unread slice. The import report's three counts (M5 rows, in closed slots, unexpected gaps) are computed over the whole import, so they include that month. They are data-quality counts, not prices, returns, labels or costs, and no other statistic read those bars. The owner decides whether this exposure matters for the unread slice. Limiting the import audit to the seal is a follow-up (#178).
 - **Pre-declared** on #132 before launch: https://github.com/Slow-Inc/OrionFX/issues/132#issuecomment-7246024741
 - **Parent:** #132 (protocol v1), PRD #120. The protocol draft and ADR 0002 are in PR #171, which awaits the owner's approval.
 
@@ -12,7 +13,7 @@
 | Where | Colab CPU high-mem, session `viab`, stopped after the run. No credentials were on the VM. The balance stayed 136.05 CU. |
 | Data | HistData XAUUSD M1 refetched for 2021–2023 (2021 is warm-up only), imported as `hd-xau-v2`. The import report: M5 rows 203,413, in closed slots 492, unexpected gaps 12,359, `fits=False`. |
 | Rule (unchanged) | Era 2022-01-01 → 2023-11-28, horizon H1, k ∈ {1.0, 1.25, 1.5, 2.0}. V1: FLAT share ≤ 60%. V2: median stressed cost/d ≤ 0.10 at `STRESSED_COST` (1.07 per oz). Pick the smallest k that passes both. |
-| Output | `m04-v1-viability/viability-hd-xau-v2-273db3b.md` (derived statistics only; sha256 of the JSON `aeff9be4…a477`, of the markdown `ca58e7aa…003f`) |
+| Output | `m04-v1-viability/viability-hd-xau-v2-273db3b.md`: the script's markdown output, committed unchanged (sha256 `ca58e7aacea42c0f55a8d849eddddbcb84dab500f7fbc90401e55b0da000003f`). The JSON output was not kept. |
 
 ## Result
 
@@ -35,8 +36,8 @@ So the review and merge of #128 changed nothing in these statistics. The "provis
 
 ## What this means
 
-- Under protocol v1's pre-registered rule, no barrier width k can be picked, so v1 cannot be hashed, and no config may run under it.
-- This is v1's **terminal outcome: "did not meet its targets" at the pre-run stage.** It is an honest and valid result (GOAL §5), not a failure of the process.
+- Under protocol v1's pre-registered rule, no barrier width k can be picked, so no config may run under v1. (Hashing the record still works, since it is content-only; what fails is selecting a runnable config.)
+- This is v1's **terminal outcome: "did not meet its targets" at the pre-run stage.** It is an honest and valid result under PRD #120, not a failure of the process.
 - At $1.07 per oz stressed cost, a symmetric H1 barrier would have to sit more than 5 ATR_M15 from entry (k ≳ 5.2) to keep cost under a tenth of the barrier. At H1, the label would then be almost all FLAT.
 - **Nothing was changed after seeing the result.** The grid, V1, V2, `STRESSED_COST`, the era and the horizon are exactly as declared.
 
