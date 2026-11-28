@@ -457,3 +457,39 @@ def test_the_session_is_the_bound_sources_schedule(conn: sqlite3.Connection) -> 
     assert run(spec=_spec(bars, 4)).manifest.spec.session == XAUUSD_NY_1700
     with pytest.raises(ValueError, match="validated against"):
         run(spec=_spec(bars, 4, session=CME_GLOBEX_GC))
+
+
+def test_an_opened_holdout_run_is_bound_to_the_opening_protocol(conn: sqlite3.Connection) -> None:
+    """A run that consumes the holdout records the protocol that opened it (ADR 0001, claim
+    protocol): the hash defaults from the opening, and a different one is refused."""
+    from tests.support.seal import Opened
+
+    from app.market_data.sources import HOLDOUT
+
+    step = timedelta(minutes=15)
+    bars = generate(Scenario.STRONG_TREND, start=HOLDOUT[0] + 30 * step, bars=A + 8)
+    candles = store(conn, bars, "opened")
+    from app.market_data.sources import SourceRegistry
+
+    SourceRegistry(conn).register("opened", "dukascopy-xauusd")
+    model = constant_model(conn, favour=Direction.UP, cutoff=bars[0].open_time)
+    run = partial(run_system_backtest, candles, model=model, strategies=[Always(Direction.UP)],
+                  spec=_spec(bars, 4), code_sha="test", opening=Opened())  # fmt: skip
+    assert run().manifest.protocol_hash == Opened().protocol_hash
+    with pytest.raises(Refused, match="protocol"):
+        run(protocol_hash="sha256:" + "1" * 64)
+
+
+def test_a_card_with_no_training_cutoff_is_refused(conn: sqlite3.Connection) -> None:
+    """Without a cutoff no window can be shown to be out of sample."""
+    from tests.support.backtest import constant_model as build
+
+    bars = generate(Scenario.STRONG_TREND, start=T0, bars=A + 8)
+    model = build(conn, favour=Direction.UP, cutoff=T0)
+    card = model.predictor.card.model_copy(update={"training_cutoff": None})
+    stub = type("Stub", (), {"card": card})()
+    unsafe = model.__class__.__new__(model.__class__)
+    object.__setattr__(unsafe, "predictor", stub)
+    with pytest.raises(Refused, match="cutoff"):
+        run_system_backtest(store(conn, bars), model=unsafe, strategies=[Always(Direction.UP)],
+                            spec=_spec(bars, 4), code_sha="test")  # fmt: skip

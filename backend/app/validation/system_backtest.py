@@ -812,6 +812,11 @@ def run_system_backtest(
     classifier = getattr(regimes, "__qualname__", None)
     if classifier is None:
         raise ValueError("name the regime classifier (a function): the manifest records it")
+    if opening is not None:
+        # A run that consumes the holdout is evidence under the protocol that opened it.
+        if protocol_hash is not None and protocol_hash != opening.protocol_hash:
+            raise Refused("the holdout was opened under another protocol than the one given")
+        protocol_hash = opening.protocol_hash
     t0 = wallclock.perf_counter()
     sources = SourceRegistry(candles.conn)
     # One schedule everywhere (#127 parity): a bound version reads on its source's
@@ -819,9 +824,9 @@ def run_system_backtest(
     spec = replace(spec, session=sources.resolve_schedule(candles.dataset_version, spec.session))
     # The holdout seal (#128), as the export applies it: the stepped window [start, end).
     # The lookback history before `start` is a causal input, not evaluation (protocol §3).
-    # An unbound version is synthetic (scenarios, fixtures): every real import binds its
-    # version before it stores a bar (`import_history`, market_data/history.py), so real
-    # data always meets the seal here. The recorder treats an unbound version the same way.
+    # An unbound version is not from a sealed historical import: every such import binds
+    # its version before it stores a bar (`import_history`, market_data/history.py). The
+    # recorder treats an unbound version the same way (#169 tracks the policy).
     require_unsealed(sources.source_of(candles.dataset_version), spec.end, start=spec.start,
                      opening=opening)  # fmt: skip
     guarded = _PointInTime(candles)

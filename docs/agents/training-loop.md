@@ -332,7 +332,7 @@ All four were open before #127; each is now **[built]** in #127 (branch `feat/12
 
 ## 11. System backtest (#131)
 
-**Status:** [built #131]. A risk path: it runs `DecisionLoop`, M06 and the `FakeBroker`. Its independent review ran at 3f9f491; the major it found (no seal) was fixed in 4fb958d, and the delta reviews through a38c4c1 found no blocker or major. An unbound dataset version is treated as synthetic, because every real import binds its version (`import_history`). Module: `app/validation/system_backtest.py`; regime rule: `app/validation/regimes.py`; tests: `tests/integration/test_system_backtest.py`, `tests/unit/validation/test_regimes.py`.
+**Status:** [built #131]. A risk path: it runs `DecisionLoop`, M06 and the `FakeBroker`. Its independent review ran at 3f9f491; the major it found (no seal) was fixed in 4fb958d, and the delta reviews through a38c4c1 found no blocker or major. An unbound dataset version is unsealed here, as in the recorder: every sealed historical import binds its version (`import_history`), but `CandleStore.save` itself does not check the binding (#169). Module: `app/validation/system_backtest.py`; regime rule: `app/validation/regimes.py`; tests: `tests/integration/test_system_backtest.py`, `tests/unit/validation/test_regimes.py`.
 
 **A backtest is not a real-market result.** Its numbers describe the system on stored bars under the listed simplifications. Only Shadow/Demo on the real market (#17) can confirm them, and none of them is a profit claim.
 
@@ -371,7 +371,7 @@ All four were open before #127; each is now **[built]** in #127 (branch `feat/12
 - The summary: expectancy, PF, win rate, the trade-based DD and close-reason counts. `expectancy_ci(estimator)` is the CI hook: it receives the trade nets grouped by trading day.
 - Per-regime buckets with `n` and trading days. A bucket under the floor (300 trades and 60 days, per the protocol draft) is `NOT_COVERED`: it has no verdict and is never listed as evidence.
 - M05 decision counts, the steps on which the loop decided nothing, and the no-trade and seeded random-entry baselines (same exits, the model run's basket rate per flat step).
-- `output_hash` over all of the above. The manifest records the code SHA, the card pin and weights hash, the dataset version, the cost mode and components, the protocol hash and the spec.
+- `output_hash` over all of the above. The manifest records the code SHA, the card pin and weights hash, the dataset version, the cost mode and components, the protocol hash and the spec. The protocol hash is the caller's, and for a run with `opening=` it is the opening's: a different one is refused, so a holdout run always chains to the protocol that opened it.
 - `validation_run()` produces the evidence record.
 
 **Regime rule.** `protocol_v1_draft` implements protocol v1 §7: volatility and trend from trailing daily bars, NY session and era. The protocol is still a draft, so the classifier is pluggable. A dimension with less than 252 (+20) days of history is `unknown`. Stress windows and news are not bucketed: the draft gives no fixed boundaries, and there is no point-in-time calendar source (#41).
