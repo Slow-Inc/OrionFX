@@ -51,7 +51,7 @@ def _closes(n: int) -> list[str]:
 
 def _recorder(conn: sqlite3.Connection, candles: CandleStore, clock: Clock,
               provenance: Provenance = Provenance.LIVE) -> MarketRecorder:  # fmt: skip
-    return MarketRecorder(conn, candles=candles, symbol="XAUUSD", timeframe=M15,
+    return MarketRecorder(conn, session=None, candles=candles, symbol="XAUUSD", timeframe=M15,
                           context_timeframes=[], horizons=[H4], provenance=provenance,
                           clock=clock)  # fmt: skip
 
@@ -250,7 +250,7 @@ def test_a_horizon_that_does_not_line_up_with_the_recorded_bars_is_refused(
     conn: sqlite3.Connection, candles: CandleStore
 ) -> None:
     with pytest.raises(ValueError, match="horizon"):
-        MarketRecorder(conn, candles=candles, symbol="XAUUSD", timeframe=Timeframe.H1,
+        MarketRecorder(conn, session=None, candles=candles, symbol="XAUUSD", timeframe=Timeframe.H1,
                        context_timeframes=[], horizons=[Horizon(M15, 4)],
                        clock=Clock(T0))  # fmt: skip
 
@@ -259,3 +259,84 @@ def test_bars_after_a_cursor_skip_the_history_already_seen(candles: CandleStore)
     _bars(candles, _closes(6))
     later = candles.bars("XAUUSD", M15, as_of=_bar_close(5) + LAG, after=_bar_close(2) + LAG)
     assert [b.close_time for b in later] == [_bar_close(3), _bar_close(4), _bar_close(5)]
+
+
+def test_the_recorder_has_no_default_session_schedule() -> None:
+    """Train/serve parity (#129): whoever wires the recorder chooses the schedule, as the
+    export and label scoring must; a forgotten one is an error, not a silent 24/7."""
+    import inspect
+
+    param = inspect.signature(MarketRecorder).parameters["session"]
+    assert param.default is inspect.Parameter.empty
+
+
+def test_each_snapshot_is_built_from_the_recorders_own_techniques(
+    conn: sqlite3.Connection, candles: CandleStore
+) -> None:
+    """A mutant that ignores `techniques` (always the default library) must fail."""
+    from tests.support import tracer
+
+    from app.market_data.features import DEFAULT_TECHNIQUES, build_feature_snapshot
+
+    n = 80
+    _bars(candles, _closes(n))
+    MarketRecorder(conn, session=None, candles=candles, symbol="XAUUSD", timeframe=M15,
+                   context_timeframes=[], horizons=[H4], clock=Clock(_bar_close(n - 1) + LAG),
+                   techniques=tracer.TECHNIQUES).tick()  # fmt: skip
+    at = _bar_close(n - 1) + LAG
+    last = BarLog(conn).snapshots("XAUUSD", M15, start=T0, end=at)[-1].snapshot
+    known = {M15: candles.bars("XAUUSD", M15, as_of=at)}
+    cut = build_feature_snapshot("XAUUSD", known, at, tracer.TECHNIQUES)
+    full = build_feature_snapshot("XAUUSD", known, at, DEFAULT_TECHNIQUES)
+    assert set(last.values) == set(cut.values) < set(full.values)
+
+
+def test_an_opened_recorder_never_records_the_unread_slice(conn: sqlite3.Connection) -> None:
+    """After `open_holdout` a backfill still refuses bars of the unread slice (#128): the
+    recorder states where its pass starts, so the seal can see it."""
+    from tests.support.seal import Opened
+
+    from app.core.contracts import HealthUpdated
+    from app.market_data.sources import HOLDOUT, UNREAD_SLICE, SourceRegistry
+    from app.storage.journal import Journal, payload_as
+
+    SourceRegistry(conn).register("sealed", "dukascopy-xauusd")
+    candles = CandleStore(conn, dataset_version="sealed")
+    start = UNREAD_SLICE[0] + timedelta(days=5)
+    for i in range(40):
+        t, p = start + i * STEP, D(2000 + i)
+        candles.save(CandleClosed(
+            symbol="XAUUSD", timeframe=M15, open_time=t, close_time=t + STEP, open=p,
+            high=p + 1, low=p - 1, close=p, volume=D(100), spread=D("0.20"),
+            available_at=t + STEP + LAG,
+        ))  # fmt: skip
+    rec = MarketRecorder(conn, session=None, candles=candles, symbol="XAUUSD", timeframe=M15,
+                         context_timeframes=[], horizons=[H4], provenance=Provenance.BACKFILL,
+                         clock=Clock(HOLDOUT[0]), opening=Opened())  # fmt: skip
+    rec.tick()
+    # refused by the seal, not by some other failure that also writes nothing
+    (event,) = Journal(conn).recent(["health.updated"])
+    health = payload_as(event, HealthUpdated)
+    assert health.status.value == "DEGRADED" and health.detail == "market recorder: Sealed"
+    assert _rows(conn, "learning_snapshots") == []
+
+
+def test_an_opened_recorder_with_nothing_new_records_nothing_and_stays_healthy(
+    conn: sqlite3.Connection,
+) -> None:
+    """No bar in this pass: nothing is read, so there is no start to check and no refusal."""
+    from tests.support.seal import Opened
+
+    from app.core.contracts import HealthUpdated
+    from app.market_data.sources import HOLDOUT, SourceRegistry
+    from app.storage.journal import Journal, payload_as
+
+    SourceRegistry(conn).register("empty", "dukascopy-xauusd")
+    candles = CandleStore(conn, dataset_version="empty")
+    MarketRecorder(conn, session=None, candles=candles, symbol="XAUUSD", timeframe=M15,
+                   context_timeframes=[], horizons=[H4], provenance=Provenance.BACKFILL,
+                   clock=Clock(HOLDOUT[0]), opening=Opened()).tick()  # fmt: skip
+    statuses = [payload_as(e, HealthUpdated).status.value
+                for e in Journal(conn).recent(["health.updated"])]  # fmt: skip
+    assert "DEGRADED" not in statuses
+    assert _rows(conn, "learning_snapshots") == []

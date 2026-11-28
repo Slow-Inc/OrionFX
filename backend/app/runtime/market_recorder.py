@@ -17,12 +17,20 @@ journaled as `prediction.generated`, never trading evidence. Only approved
 (`LoadedPredictor`) models are accepted: an evaluation-loaded model is refused at
 construction, whatever the provenance.
 
+Features are built on the market's session schedule. For a candle dataset version bound
+to a data source (#128), that is the source's schedule, so an imported history and the
+live feed are each read on their own schedule.
+
 A bar is tagged LIVE only when it is recorded within `LIVE_WITHIN` of becoming
 available (the bot saw it as it happened); bars caught up after downtime, and every bar
 of a back-fill, are BACKFILL and carry no account mode. Each pass reads only bars that
 became available after the last recorded one and commits in one transaction. A bar that
 arrives late (after a later bar was recorded) gets no row of its own: it leaks nothing,
 but it is lost to the dataset.
+
+A sealed source (#128): without `opening=` the constructor refuses a clock past the
+seal, so a development backfill runs with a clock before it; with `opening=` each pass is
+checked from its first bar and never records the unread slice.
 
 Run it on its own connection, off the decision tick. It never raises: a failure is
 logged, reported as DEGRADED health and retried after a backoff; the next good pass
@@ -32,6 +40,7 @@ MT5 adapter (#17).
 
 import logging
 import sqlite3
+from collections import Counter
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
@@ -48,6 +57,7 @@ from app.market_data.features import (
     lookback,
 )
 from app.market_data.session import SessionSchedule
+from app.market_data.sources import HoldoutToken, SourceRegistry, require_unsealed
 from app.market_data.store import CandleStore
 from app.market_data.techniques.indicators import Technique
 from app.prediction.engine import LoadedPredictor, Refused, predict
@@ -85,15 +95,25 @@ class MarketRecorder:
         clock: Clock = utc_now,
         account_id: str = "local-account",
         bot_id: str = "bot-1",
-        session: SessionSchedule | None = None,
+        session: SessionSchedule | None,
+        opening: HoldoutToken | None = None,
         techniques: Sequence[Technique] = DEFAULT_TECHNIQUES,
     ) -> None:
-        if not all(isinstance(p, LoadedPredictor) for p in predictors):
+        self._predictors = list(predictors)  # checked and kept: a generator is read once
+        if not all(isinstance(p, LoadedPredictor) for p in self._predictors):
             raise Refused("the recorder takes approved models only: never an evaluation load")
         self._conn, self._candles, self._symbol = conn, candles, symbol
         self._techniques = list(techniques)
         self._lookback = lookback(self._techniques)
-        self._session = session  # the market's trading schedule; None means 24/7
+        # The market's trading schedule; None means 24/7. No default (#129): a version
+        # bound to a data source uses that source's schedule, the one the export reads
+        # it on, and a different one given is refused (#128).
+        registry = SourceRegistry(conn)
+        self._session = registry.resolve_schedule(candles.dataset_version, session)
+        self._source = registry.source_of(candles.dataset_version)
+        self._opening = opening
+        if opening is None:  # refused up front, too; an opened pass is checked per pass,
+            require_unsealed(self._source, clock())  # where its start is known
         self._timeframes = [timeframe, *context_timeframes]
         self._horizons = list(horizons)
         step = TIMEFRAME_DURATION[timeframe]
@@ -103,11 +123,13 @@ class MarketRecorder:
                 raise ValueError(f"horizon {h.timeframe.value} does not line up with "
                                  f"{timeframe.value} bars")  # fmt: skip
         self._provenance, self._clock = provenance, clock
-        self._predictors = list(predictors)
         self._account_id, self._bot_id = account_id, bot_id
         self._log = BarLog(conn, clock=clock)
         self._retry_at: datetime | None = None
         self._healthy: bool | None = None
+        self.refused: Counter[str] = Counter()
+        """Refused predictions per model ref since start: a model that never speaks is
+        visible, not silently dropped."""
 
     def tick(self) -> None:
         now = self._clock()
@@ -133,8 +155,15 @@ class MarketRecorder:
         last = self._log.last_recorded(self._symbol, tf, FEATURE_SCHEMA, version)
         live_after = now - TIMEFRAME_DURATION[tf] * LIVE_WITHIN
         mode = self._mode()
-        for bar in self._candles.bars(self._symbol, tf, as_of=now,
-                                      after=None if last is None else last[1]):  # fmt: skip
+        bars = self._candles.bars(self._symbol, tf, as_of=now,
+                                  after=None if last is None else last[1])  # fmt: skip
+        # A real source's window ends at the clock, and starts at this pass's first bar: a
+        # backfill past its seal is refused, and an opened one never records the unread
+        # slice (#128).
+        if bars or self._opening is None:  # an opened pass with nothing to record reads nothing
+            require_unsealed(self._source, now, start=bars[0].open_time if bars else None,
+                             opening=self._opening)  # fmt: skip
+        for bar in bars:
             if last is not None and bar.close_time <= last[0]:
                 continue  # a late bar: its slot is already past
             known = {
@@ -171,8 +200,9 @@ class MarketRecorder:
                     p = predict(loaded, inputs, now=snapshot.available_at)
                     self._log.record_prediction(p, inputs, provenance=provenance,
                                                 dataset_version=version)  # fmt: skip
-            except Refused:
-                continue  # this model cannot speak to this bar: nothing to record
+            except Refused as exc:  # this model cannot speak to this bar: nothing to record
+                self.refused[loaded.card.ref] += 1
+                log.debug("M07 recorder: %s refused %s: %s", loaded.card.ref, snapshot.ref, exc)
             except Exception:
                 log.exception("M07 recorder: %s failed on %s", loaded.card.ref, snapshot.ref)
 

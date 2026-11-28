@@ -4,6 +4,7 @@ approval, so no live path may accept it."""
 
 import json
 import sqlite3
+import sys
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -15,9 +16,12 @@ from tests.support import tracer
 from app.core.bet import LABEL_VERSION
 from app.core.contracts import FeatureSnapshot, ParameterBound, sha256_ref
 from app.core.enums import DataQuality, Direction, ForecastLineage, Mode, Timeframe
-from app.decision.fusion import Costs
+from app.decision.fusion import Costs, Evidence
 from app.learning.bars import Horizon, Provenance
 from app.learning.experience import ExperienceLog
+from app.market_data.features import lookback
+from app.market_data.session import CME_GLOBEX_GC
+from app.market_data.sources import SourceRegistry
 from app.market_data.store import CandleStore
 from app.prediction.adapters import barrier_softmax
 from app.prediction.baseline import BASELINE
@@ -120,7 +124,7 @@ def test_no_live_path_accepts_an_evaluation_predictor(
         with pytest.raises(Refused, match="evaluation"):
             MarketRecorder(conn, candles=candles, symbol="XAUUSD", timeframe=Timeframe.M5,
                            context_timeframes=[], horizons=[Horizon(Timeframe.M5, 1)],
-                           provenance=provenance, predictors=[ev])  # type: ignore[list-item]  # fmt: skip
+                           provenance=provenance, predictors=[ev], session=None)  # type: ignore[list-item]  # fmt: skip
     with pytest.raises(Refused, match="evaluation"):
         DecisionLoop(conn, candles=candles, symbol="XAUUSD", timeframe=Timeframe.M5,
                      context_timeframes=[], strategies=[], registry=registry,
@@ -209,3 +213,123 @@ def test_weights_naming_other_features_than_the_card_are_refused(conn: sqlite3.C
     reg.register("model", card.manifest(), actor="m07")
     with pytest.raises(Refused, match="features"):
         _evaluate(reg, card=card, weights=other)
+
+
+def _weights(**over: object) -> bytes:
+    base: dict[str, object] = json.loads(WEIGHTS)
+    base.update(over)
+    return json.dumps(base).encode()
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"intercept": ["0", "0"]},  # two classes
+        {"coef": [["1.5", "1.0"], ["-1.5", "-1.0"]]},  # a row missing
+        {"coef": [["1.5"], ["-1.5", "-1.0"], ["0", "0"]]},  # a short row
+        {"temperature": "0"},
+        {"temperature": "-1"},  # would swap UP and DOWN
+    ],
+)
+def test_the_adapter_refuses_misshapen_weights(bad: dict[str, object]) -> None:
+    weights = _weights(**bad)
+    with pytest.raises(ValueError):
+        barrier_softmax.build(_card(weights), weights)
+
+
+def test_a_refused_prediction_gives_no_forecast(registry: ArtifactRegistry) -> None:
+    evidence = EvaluationEvidence(_evaluate(registry))
+    in_sample = _snapshot(CUTOFF)  # at the cutoff: refused, not raised
+    assert evidence(CUTOFF + timedelta(seconds=5), in_sample) == Evidence()
+    assert evidence(NOW, _snapshot()).forecast is not None
+
+
+def test_a_transform_model_without_candles_is_refused_at_construction(
+    conn: sqlite3.Connection,
+) -> None:
+    card = _card(model_version="6", feature_schema="m04.transforms.v1")
+    reg = ArtifactRegistry(conn)
+    reg.register("model", card.manifest(), actor="m07")
+    with pytest.raises(ValueError, match="candles"):
+        EvaluationEvidence(_evaluate(reg, card=card))
+
+
+def test_an_adapter_whose_bytes_are_not_registered_is_refused(conn: sqlite3.Connection) -> None:
+    card = _card(model_version="7", artifact_hash="sha256:" + "0" * 64)
+    reg = ArtifactRegistry(conn)
+    reg.register("model", card.manifest(), actor="m07")
+    with pytest.raises(Refused, match="hash"):
+        _evaluate(reg, card=card)
+
+
+IMPOSTOR = """from app.prediction.adapters import barrier_softmax
+
+
+def build(card, weights):
+    m = barrier_softmax.build(card, weights)
+    other = card.model_copy(update={"semantics": "another card"})
+    return barrier_softmax.BarrierSoftmax(other, m.intercept, m.coef, m.temperature)
+"""
+
+
+def test_an_adapter_that_builds_another_card_is_refused(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "impostor_adapters"
+    root.mkdir()
+    (root / "__init__.py").write_text("", encoding="utf-8")
+    path = root / "swap.py"
+    path.write_text(IMPOSTOR, encoding="utf-8", newline="\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    card = _card(model_version="8", artifact_hash=sha256_ref(path.read_bytes()))
+    reg = ArtifactRegistry(conn)
+    reg.register("model", card.manifest(), actor="m07")
+    loader = ArtifactLoader(reg, allowed_packages=("impostor_adapters",))
+    try:
+        with pytest.raises(Refused, match="another card"):
+            load_for_evaluation(loader, reg, card=card, weights=WEIGHTS,
+                                module="impostor_adapters.swap")  # fmt: skip
+    finally:
+        sys.modules.pop("impostor_adapters", None)
+
+
+def test_lookback_names_an_empty_library() -> None:
+    with pytest.raises(ValueError, match="at least one technique"):
+        lookback([])
+
+
+def test_predict_for_evaluation_takes_only_an_evaluation_predictor() -> None:
+    loaded = load_baseline(BASELINE, mode=Mode.SHADOW)
+    with pytest.raises(Refused, match="evaluation predictor"):
+        predict_for_evaluation(loaded, _snapshot(), now=NOW)  # type: ignore[arg-type]
+
+
+def test_pickled_weights_are_refused_even_when_pinned(conn: sqlite3.Connection) -> None:
+    pickled = b"\x80\x04\x95\x05\x00\x00\x00\x00\x00\x00\x00}\x94."  # pickle.dumps({})
+    card = _card(pickled, model_version="9")
+    reg = ArtifactRegistry(conn)
+    reg.register("model", card.manifest(), actor="m07")
+    with pytest.raises(Refused):
+        _evaluate(reg, card=card, weights=pickled)
+
+
+def test_evaluation_evidence_reads_on_the_bound_source_schedule(
+    conn: sqlite3.Connection, registry: ArtifactRegistry
+) -> None:
+    """Scored on the schedule the version was validated against, as the recorder and the
+    export read it: never on another one a caller passes (train/serve parity)."""
+    candles = CandleStore(conn, dataset_version="v-duka")
+    bound = SourceRegistry(conn).register("v-duka", "dukascopy")
+    assert EvaluationEvidence(_evaluate(registry), candles).session == bound
+    assert EvaluationEvidence(_evaluate(registry), candles, bound).session == bound
+    with pytest.raises(ValueError, match="validated against"):
+        EvaluationEvidence(_evaluate(registry), candles, CME_GLOBEX_GC)
+
+
+@pytest.mark.parametrize("key", ["features", "intercept", "coef", "temperature"])
+def test_weights_missing_a_key_are_refused_by_the_adapter(key: str) -> None:
+    base = json.loads(WEIGHTS)
+    del base[key]
+    weights = json.dumps(base).encode()
+    with pytest.raises(ValueError, match=key):
+        barrier_softmax.build(_card(weights), weights)
