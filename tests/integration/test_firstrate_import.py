@@ -12,6 +12,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
+from tests.support.seal import Opened
 
 from app.core.enums import QualityFlag, Timeframe
 from app.learning.bars import Horizon, Provenance
@@ -30,6 +31,10 @@ M1 = timedelta(minutes=1)
 H1 = timedelta(hours=1)
 LATER = datetime(2030, 1, 1, tzinfo=UTC)
 NAME = "GC_full_1min_continuous_ratio_adjusted.txt"
+
+
+OPENED = Opened()
+"""The fixtures lie in protocol v1's sealed holdout, so recording them needs an opening."""
 # Wednesday 2026-01-07: New York is UTC-5 (EST), so the CME break is 22:00-23:00 UTC.
 WED = datetime(2026, 1, 7, tzinfo=UTC)
 
@@ -308,8 +313,8 @@ def test_filled_bars_are_labelled_and_keep_technique_windows_whole(
         candles = CandleStore(conn, dataset_version=version)
         MarketRecorder(conn, candles=candles, symbol="XAUUSD", timeframe=Timeframe.M5,
                        context_timeframes=[], horizons=[Horizon(Timeframe.M5, 1)],
-                       provenance=Provenance.BACKFILL, clock=lambda: LATER,
-                       session=None).tick()  # fmt: skip
+                       provenance=Provenance.BACKFILL, clock=lambda: WED + timedelta(days=1),
+                       session=None, opening=OPENED).tick()  # fmt: skip  # sealed holdout
         sql = "SELECT COUNT(*) FROM learning_unlabellable WHERE dataset_version = ?"
         unlabellable = conn.execute(sql, (version,)).fetchone()[0]
         bars = [b for b in candles.bars("XAUUSD", Timeframe.M5, as_of=LATER)

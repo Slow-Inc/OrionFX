@@ -24,39 +24,128 @@ run of them flat instead of calling it a gap. A source's key names its import ru
 (schedule, fill limit, which series is read). Only the schedule is stored with the
 binding, so changing another rule for stored data needs a new key, not an edit.
 
-`firstrate-gc` is FirstRate's ratio-adjusted continuous GC 1-minute series: gold futures
-trades as a proxy for spot XAUUSD. Its prices are not tradable spot levels.
+`dukascopy-xauusd` is Dukascopy's public XAUUSD M1 datafeed, bid with the close spread
+(`dukascopy.py`): the spread source and gap fill; `histdata-xauusd` (`histdata.py`) is the
+bulk training corpus, both by owner decision 2026-11-28. `dukascopy`
+is a converted export read through the generic CSV format. `firstrate-gc` is FirstRate's
+ratio-adjusted continuous GC 1-minute series: gold futures trades as a proxy for spot
+XAUUSD, kept for reference. Its prices are not tradable spot levels.
+
+`SEALED_FROM` keeps the holdout and the unread slice (protocol v1, #132) out of every
+recording, export and statistic (`require_unsealed`). Fixed on 2026-11-28 by the
+protocol's length rule (L = 30 months), before any statistic read the data. [PROPOSED]:
+protocol v1 is a draft until its hashed record lands (#132, ADR 0002). The seal only
+refuses, so enforcing the draft dates early is safe. The import may store bars there;
+nothing reads them until a recorded step opens the holdout.
 """
 
 import sqlite3
 from collections.abc import Mapping
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from typing import Protocol
 
 from app.core.time import Clock, utc_iso, utc_now
 from app.market_data.session import CME_GLOBEX_GC, XAUUSD_NY_1700, SessionSchedule
 from app.storage.db import transaction
 
 __all__ = [
+    "HOLDOUT",
     "NO_TRADE_FILL",
+    "SEALED_FROM",
     "SOURCE_SCHEDULES",
+    "UNREAD_SLICE",
+    "HoldoutToken",
+    "Sealed",
     "SourceConflict",
     "SourceRegistry",
     "UnknownSource",
+    "require_unsealed",
 ]
 
 SOURCE_SCHEDULES: Mapping[str, SessionSchedule] = {
     "dukascopy": XAUUSD_NY_1700,  # [PROPOSED] unverified against Dukascopy XAU/USD data
     "mt5": XAUUSD_NY_1700,  # [PROPOSED] confirm against the broker's symbol spec (#17)
     "firstrate-gc": CME_GLOBEX_GC,  # [PROPOSED] CME Globex hours; no holiday calendar
+    "dukascopy-xauusd": XAUUSD_NY_1700,  # [PROPOSED] broker-style; checked by audit on import
+    "histdata-xauusd": XAUUSD_NY_1700,  # [PROPOSED] New York local time (DST) to UTC
 }
 """XAUUSD session schedule per data source."""
 
 NO_TRADE_FILL: Mapping[str, timedelta] = {
     "firstrate-gc": timedelta(minutes=15),  # [PROPOSED] check the run lengths on import
+    "dukascopy-xauusd": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
+    "histdata-xauusd": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
 }
 """The longest run of open-session minutes with no bar that a source's import fills as
 "no trade": a flat bar at the previous close, volume 0. Only a source that omits no-trade
 minutes has an entry. A longer run, or any hole in another source, is a real gap."""
+
+# TODO(#132): move HOLDOUT and UNREAD_SLICE into the hashed protocol record once the
+# protocol machinery lands; until then this is the one copy the code enforces.
+HOLDOUT = (datetime(2024, 5, 28, tzinfo=UTC), datetime(2026, 11, 28, tzinfo=UTC))
+"""Protocol v1 holdout, [start, end): 30 months up to 2026-11-28, by the length rule (#132)."""
+UNREAD_SLICE = (datetime(2023, 11, 28, tzinfo=UTC), HOLDOUT[0])
+"""Protocol v1 unread slice, [start, end): the 6 months before the holdout (#132)."""
+SEALED_FROM: Mapping[str, datetime] = {
+    "dukascopy-xauusd": UNREAD_SLICE[0],
+    "histdata-xauusd": UNREAD_SLICE[0],
+    "firstrate-gc": UNREAD_SLICE[0],
+}
+"""Per real-market data source: nothing at or after this instant may be recorded, exported
+or read by a statistic until a recorded protocol step opens the holdout. The generic
+`dukascopy` CSV key is not sealed (synthetic tests use it), so real data goes through
+`dukascopy-xauusd` or `histdata-xauusd`."""
+
+
+class HoldoutToken(Protocol):
+    """What #132's `RunLog.open_holdout` returns (`HoldoutOpening`)."""
+
+    @property
+    def protocol_hash(self) -> str: ...
+    @property
+    def config_id(self) -> str: ...
+    @property
+    def opened_at(self) -> datetime: ...
+
+
+class Sealed(ValueError):
+    pass
+
+
+def require_unsealed(
+    data_source: str | None,
+    end: datetime,
+    *,
+    start: datetime | None = None,
+    opening: HoldoutToken | None = None,
+) -> None:
+    """Refuse a window of a sealed data source that ends after its `SEALED_FROM`, unless
+    it starts after the holdout (fresh forward data) or the holdout was opened (`opening`).
+    Even then the window must end by the holdout's end, must state its `start`, and must
+    not read the unread slice, which v1 never opens. Without an opening, a window with no
+    `start` is taken to start at the beginning.
+
+    Callers: `export_dataset`, `MarketRecorder` (its window ends at its clock) and the
+    statistics (`era_costs` takes `sealed_from`). TODO(#131): `run_system_backtest` calls
+    this with its spec's start and end when #131 merges onto this branch. TODO(#132):
+    verify `opening` against `RunLog.holdout_consumed` once the run log lands; until then
+    any token with these fields is accepted, so only a real `open_holdout` may make one."""
+    sealed = SEALED_FROM.get(data_source) if data_source is not None else None
+    if sealed is None or end <= sealed:
+        return
+    if start is not None and start >= HOLDOUT[1]:
+        return  # fresh forward data after both windows: the next claim's evidence
+    if opening is None:
+        raise Sealed(f"{data_source} is sealed from {sealed.isoformat()} (protocol v1 holdout"
+                     " and unread slice, #132): end the window by then")  # fmt: skip
+    if end > HOLDOUT[1]:
+        raise Sealed(f"the window ends after the holdout ({HOLDOUT[1].isoformat()})")
+    if start is None:
+        raise Sealed("an opened holdout needs the window's start, so the unread slice is"
+                     " checked: pass `start`")  # fmt: skip
+    if start < UNREAD_SLICE[1]:
+        raise Sealed("an opened holdout still never reads the unread slice: start the window"
+                     f" at {HOLDOUT[0].isoformat()} or later")  # fmt: skip
 
 
 class UnknownSource(ValueError):

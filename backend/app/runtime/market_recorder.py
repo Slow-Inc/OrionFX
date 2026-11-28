@@ -28,6 +28,10 @@ became available after the last recorded one and commits in one transaction. A b
 arrives late (after a later bar was recorded) gets no row of its own: it leaks nothing,
 but it is lost to the dataset.
 
+A sealed source (#128): without `opening=` the constructor refuses a clock past the
+seal, so a development backfill runs with a clock before it; with `opening=` each pass is
+checked from its first bar and never records the unread slice.
+
 Run it on its own connection, off the decision tick. It never raises: a failure is
 logged, reported as DEGRADED health and retried after a backoff; the next good pass
 reports OK. Nothing it writes is trading evidence. Wiring it into `serve` waits on the
@@ -53,7 +57,7 @@ from app.market_data.features import (
     lookback,
 )
 from app.market_data.session import SessionSchedule
-from app.market_data.sources import SourceRegistry
+from app.market_data.sources import HoldoutToken, SourceRegistry, require_unsealed
 from app.market_data.store import CandleStore
 from app.market_data.techniques.indicators import Technique
 from app.prediction.engine import LoadedPredictor, Refused, predict
@@ -92,6 +96,7 @@ class MarketRecorder:
         account_id: str = "local-account",
         bot_id: str = "bot-1",
         session: SessionSchedule | None,
+        opening: HoldoutToken | None = None,
         techniques: Sequence[Technique] = DEFAULT_TECHNIQUES,
     ) -> None:
         self._predictors = list(predictors)  # checked and kept: a generator is read once
@@ -103,7 +108,12 @@ class MarketRecorder:
         # The market's trading schedule; None means 24/7. No default (#129): a version
         # bound to a data source uses that source's schedule, the one the export reads
         # it on, and a different one given is refused (#128).
-        self._session = SourceRegistry(conn).resolve_schedule(candles.dataset_version, session)
+        registry = SourceRegistry(conn)
+        self._session = registry.resolve_schedule(candles.dataset_version, session)
+        self._source = registry.source_of(candles.dataset_version)
+        self._opening = opening
+        if opening is None:  # refused up front, too; an opened pass is checked per pass,
+            require_unsealed(self._source, clock())  # where its start is known
         self._timeframes = [timeframe, *context_timeframes]
         self._horizons = list(horizons)
         step = TIMEFRAME_DURATION[timeframe]
@@ -145,8 +155,15 @@ class MarketRecorder:
         last = self._log.last_recorded(self._symbol, tf, FEATURE_SCHEMA, version)
         live_after = now - TIMEFRAME_DURATION[tf] * LIVE_WITHIN
         mode = self._mode()
-        for bar in self._candles.bars(self._symbol, tf, as_of=now,
-                                      after=None if last is None else last[1]):  # fmt: skip
+        bars = self._candles.bars(self._symbol, tf, as_of=now,
+                                  after=None if last is None else last[1])  # fmt: skip
+        # A real source's window ends at the clock, and starts at this pass's first bar: a
+        # backfill past its seal is refused, and an opened one never records the unread
+        # slice (#128).
+        if bars or self._opening is None:  # an opened pass with nothing to record reads nothing
+            require_unsealed(self._source, now, start=bars[0].open_time if bars else None,
+                             opening=self._opening)  # fmt: skip
+        for bar in bars:
             if last is not None and bar.close_time <= last[0]:
                 continue  # a late bar: its slot is already past
             known = {

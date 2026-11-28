@@ -289,3 +289,54 @@ def test_each_snapshot_is_built_from_the_recorders_own_techniques(
     cut = build_feature_snapshot("XAUUSD", known, at, tracer.TECHNIQUES)
     full = build_feature_snapshot("XAUUSD", known, at, DEFAULT_TECHNIQUES)
     assert set(last.values) == set(cut.values) < set(full.values)
+
+
+def test_an_opened_recorder_never_records_the_unread_slice(conn: sqlite3.Connection) -> None:
+    """After `open_holdout` a backfill still refuses bars of the unread slice (#128): the
+    recorder states where its pass starts, so the seal can see it."""
+    from tests.support.seal import Opened
+
+    from app.core.contracts import HealthUpdated
+    from app.market_data.sources import HOLDOUT, UNREAD_SLICE, SourceRegistry
+    from app.storage.journal import Journal, payload_as
+
+    SourceRegistry(conn).register("sealed", "dukascopy-xauusd")
+    candles = CandleStore(conn, dataset_version="sealed")
+    start = UNREAD_SLICE[0] + timedelta(days=5)
+    for i in range(40):
+        t, p = start + i * STEP, D(2000 + i)
+        candles.save(CandleClosed(
+            symbol="XAUUSD", timeframe=M15, open_time=t, close_time=t + STEP, open=p,
+            high=p + 1, low=p - 1, close=p, volume=D(100), spread=D("0.20"),
+            available_at=t + STEP + LAG,
+        ))  # fmt: skip
+    rec = MarketRecorder(conn, session=None, candles=candles, symbol="XAUUSD", timeframe=M15,
+                         context_timeframes=[], horizons=[H4], provenance=Provenance.BACKFILL,
+                         clock=Clock(HOLDOUT[0]), opening=Opened())  # fmt: skip
+    rec.tick()
+    # refused by the seal, not by some other failure that also writes nothing
+    (event,) = Journal(conn).recent(["health.updated"])
+    health = payload_as(event, HealthUpdated)
+    assert health.status.value == "DEGRADED" and health.detail == "market recorder: Sealed"
+    assert _rows(conn, "learning_snapshots") == []
+
+
+def test_an_opened_recorder_with_nothing_new_records_nothing_and_stays_healthy(
+    conn: sqlite3.Connection,
+) -> None:
+    """No bar in this pass: nothing is read, so there is no start to check and no refusal."""
+    from tests.support.seal import Opened
+
+    from app.core.contracts import HealthUpdated
+    from app.market_data.sources import HOLDOUT, SourceRegistry
+    from app.storage.journal import Journal, payload_as
+
+    SourceRegistry(conn).register("empty", "dukascopy-xauusd")
+    candles = CandleStore(conn, dataset_version="empty")
+    MarketRecorder(conn, session=None, candles=candles, symbol="XAUUSD", timeframe=M15,
+                   context_timeframes=[], horizons=[H4], provenance=Provenance.BACKFILL,
+                   clock=Clock(HOLDOUT[0]), opening=Opened()).tick()  # fmt: skip
+    statuses = [payload_as(e, HealthUpdated).status.value
+                for e in Journal(conn).recent(["health.updated"])]  # fmt: skip
+    assert "DEGRADED" not in statuses
+    assert _rows(conn, "learning_snapshots") == []
