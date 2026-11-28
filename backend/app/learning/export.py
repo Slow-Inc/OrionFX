@@ -83,7 +83,7 @@ from app.learning.lifecycle import (
 )
 from app.market_data.features import ATR_M15, FEATURE_SCHEMA
 from app.market_data.session import SessionSchedule
-from app.market_data.sources import SourceRegistry
+from app.market_data.sources import HoldoutToken, SourceRegistry, require_unsealed
 from app.market_data.store import CandleStore
 from app.prediction.transforms import TRANSFORM_SCHEMA, transform_from_store
 from app.storage.journal import Journal, payload_as
@@ -209,6 +209,7 @@ def export_dataset(
     feature_schema: str = FEATURE_SCHEMA,
     transforms: bool = False,
     session: SessionSchedule | None,
+    opening: HoldoutToken | None = None,
 ) -> DatasetManifest:
     """Write the dataset to `out`, register its manifest, and return it. `session` (no
     default, so a caller always states it): the schedule the caller expects the barrier
@@ -223,6 +224,8 @@ def export_dataset(
         raise ValueError("a dataset needs a sealed holdout")
     registry = SourceRegistry(conn)
     sources = {v: registry.require(v)[0] for v in sorted(dataset_versions)}
+    for source in sorted(set(sources.values())):
+        require_unsealed(source, window_end, start=window_start, opening=opening)
     schedules = {v: registry.resolve_schedule(v, session) for v in sources}
     stores = {v: CandleStore(conn, dataset_version=v) for v in sources}
     plan = walk_forward(window_start, window_end, train=train, test=test, embargo=embargo,

@@ -50,6 +50,11 @@ class UnitCost:
         """What the two fills cost: one spread and two slippages."""
         return self.spread + 2 * self.slippage
 
+    @property
+    def total(self) -> Decimal:
+        """A round trip's whole cost: the two fills and the commission."""
+        return self.fills + self.commission
+
 
 STRESSED_COST = UnitCost(spread=D("0.80"), slippage=D("0.10"), commission=D("0.07"))
 """A pre-declared stressed cost for the claim protocol: the widest spread M06 accepts
@@ -60,4 +65,4 @@ STRESSED_COST = UnitCost(spread=D("0.80"), slippage=D("0.10"), commission=D("0.0
 def cost_over_atr(cost: UnitCost, atr: Decimal) -> Decimal:
     """The edge `p_side - p_opposite` must beat for a positive EV, in barrier units:
     the break-even a protocol computes per era (with `STRESSED_COST` to stress it)."""
-    return (cost.fills + cost.commission) / (TARGET_ATR * atr)
+    return cost.total / (TARGET_ATR * atr)

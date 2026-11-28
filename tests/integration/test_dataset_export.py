@@ -310,3 +310,22 @@ def test_purge_uses_the_longest_horizon_and_rows_say_if_fully_labelled(
     assert _bar_close(9).isoformat() not in train0  # 2-bar label fits, 4-bar label does not
     assert all(r["labelled"] == all(v is not None for v in r["labels"].values()) for r in rows)
     assert any(not r["labelled"] for r in rows)  # the tail of the holdout
+
+
+def test_a_real_source_is_sealed_from_the_protocol_holdout_and_unread_slice(
+    conn: sqlite3.Connection, candles: CandleStore, tmp_path: Path
+) -> None:
+    """Protocol v1 (#132) fixed the windows by its length rule before any statistic read the
+    data: neither the recorder nor an export of a real-market source may reach them."""
+    from app.market_data.sources import HOLDOUT, SEALED_FROM, UNREAD_SLICE, Sealed
+
+    assert (_t("2024-05-28T00:00:00+00:00"), _t("2026-11-28T00:00:00+00:00")) == HOLDOUT
+    assert SEALED_FROM["dukascopy-xauusd"] == UNREAD_SLICE[0] == _t("2023-11-28T00:00:00+00:00")
+    SourceRegistry(conn).register("real", "dukascopy-xauusd")
+    with pytest.raises(Sealed):  # the backfill's window ends at its clock, after the seal
+        _record(conn, "real")
+    with pytest.raises(Sealed):  # a development window that runs into the sealed slice
+        _export(conn, tmp_path / "x.jsonl", dataset_versions=["real"],
+                window_start=_t("2023-01-01T00:00:00+00:00"),
+                window_end=_t("2024-01-01T00:00:00+00:00"))  # fmt: skip
+    assert not (tmp_path / "x.jsonl").exists()
