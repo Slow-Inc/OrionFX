@@ -2,7 +2,7 @@
 
 - **Status:** Accepted 2026-11-29, on the owner's instruction quoted under Context (a chat instruction, transcribed on PRD #120 by the agent: https://github.com/Slow-Inc/OrionFX/issues/120#issuecomment-7246692811). It was Proposed in PR #171. The first protocol drafted under it, v1, is NON-VIABLE at its pre-run step (`docs/research/2026-11-29-m04-v1-viability-rerun.md`), so it was never hashed.
 - **Area:** M04 training loop, X02 readiness, M07 model lifecycle
-- **Amends:** ADR 0001, on **who certifies** a policy version for Shadow/Demo. ADR 0001 says the owner certifies each policy version. Under this ADR the agent certifies it, by delegation. Everything else in ADR 0001 stands. ADR 0001 is not edited.
+- **Relation to ADR 0001:** **in force today**, this ADR delegates certification of the M04 **protocol versions that research claims are judged under** (targets, gates, holdout rule, budget, regime rule, labels and horizons within OD-07). It does **not** change who certifies the policy a promotion runs under: in every operative path that stays the owner (`CERTIFIERS`, Decision 2). ADR 0001's Shadow/Demo certifier would change only after an owner decision on `CERTIFIERS` (#174), so that part is a **prospective** amendment and is not operative. ADR 0001 is not edited.
 
 ## Context
 
@@ -64,7 +64,7 @@
 
 ## Consequences
 
-- **Docs.** `CLAUDE.md` ("Training-loop research autonomy") and `docs/agents/training-loop.md` (§6, §8, §9) state the delegation and its limits. The protocol v1 draft carries the certification line and a rationale for each value.
+- **Docs.** `CLAUDE.md` ("Training-loop research autonomy") and `docs/agents/training-loop.md` (§6, §8, §9 and §12) state the delegation and its limits. The protocol v1 draft carries the certification line and a rationale for each value.
 - **Code.** The delegation itself needs no code change. Promotion would need the Shadow/Demo readiness path in Decision 2, the ledger wiring, and an owner decision on `CERTIFIERS` (#174).
   - The ADR 0001 system actor and its four refusal tests still apply.
   - "Certified policy" in that work means certified under this ADR for Shadow/Demo.

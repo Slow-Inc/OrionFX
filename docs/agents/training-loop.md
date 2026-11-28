@@ -184,7 +184,7 @@ The synthetic scenarios (`validation/scenarios.py`) are behaviour tests. They ne
 ## 6. The claim protocol (anti-overfitting)
 
 A **protocol version** is a hashed record saved before the first run of a claim [built #132 machinery: `validation/protocol.py`, a full sha256 of canonical JSON; the certified values themselves live in the protocol document, not in code]. It holds:
-- the targets [PROPOSED; certified by the owner];
+- the targets [certified by the agent under owner delegation, ADR 0002; never lowered after results];
 - the configuration space and the iteration budget (20);
 - the regime rule;
 - the fold plan;
@@ -245,7 +245,7 @@ Which estimator a gate uses, and on which sample, is a protocol value.
 2. **Write a short hypothesis** in `docs/research/` before running anything.
 3. **Explore on development data only**, inside the declared budget.
 4. **If it helps, ship it as a normal unit of work:** issue → TDD → T4 gates → PR. Generated code is untrusted until reviewed. It runs with no credentials.
-5. **Turn a result into a claim** only through a new protocol version. The owner certifies any change to targets or thresholds; the agent may propose them, with evidence.
+5. **Turn a result into a claim** only through a new protocol version. The agent certifies it under ADR 0002 (research plus an advisor review, a stated reason, never lowering a target after results); the owner may revoke that delegation.
 6. **Record the outcome either way.** Failures are evidence too, and wrong numbers go to errata.
 
 ## 8a. Research backlog (ordered; each item is an arm, never a shortcut)
@@ -276,7 +276,8 @@ Source: `docs/research/2026-11-28-m04-quant-upgrade-proposals.md`.
 
 | Decision | Owner | Agent |
 |---|---|---|
-| Targets, readiness thresholds, holdout window, policy certification | ✅ | proposes |
+| Targets, Shadow/Demo readiness thresholds, holdout window: protocol certification | may revoke the delegation | ✅ certifies under ADR 0002 |
+| The promotion certifier (`CERTIFIERS`), Live thresholds | ✅ | proposes |
 | Features, labels, model family, hyperparameters, pipeline code | reviews by PR | ✅ within the protocol |
 | Promotion and rollback in Shadow/Demo | certifies the policy once | ✅ automatic (ADR 0001) |
 | Real-money Live | ✅ only | never |
