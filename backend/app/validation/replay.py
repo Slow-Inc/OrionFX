@@ -35,6 +35,7 @@ from app.decision.fusion import Costs, CycleView, Evidence
 from app.decision.gate import Strategy, eligible
 from app.market_data.features import DEFAULT_TECHNIQUES, build_feature_snapshot, lookback
 from app.market_data.session import SessionSchedule
+from app.market_data.sources import SourceRegistry
 from app.market_data.store import CandleStore
 from app.market_data.techniques.indicators import Technique
 from app.prediction.engine import (
@@ -78,16 +79,28 @@ class EvaluationEvidence(EvaluationOnly):
     session: SessionSchedule | None = None
 
     def __post_init__(self) -> None:
-        if self._transforms and self.candles is None:
-            raise ValueError("a transform model needs the candles to transform from")
+        if self.candles is None:
+            if self._transforms:
+                raise ValueError("a transform model needs the candles to transform from")
+            return
+        # The schedule the version was validated against, as the recorder and the export
+        # read it (#128): another one given is refused, so training and scoring agree.
+        session = SourceRegistry(self.candles.conn).resolve_schedule(
+            self.candles.dataset_version, self.session
+        )
+        object.__setattr__(self, "session", session)
 
     @property
     def _transforms(self) -> bool:
         return self.model.predictor.card.feature_schema == TRANSFORM_SCHEMA
 
     def __call__(self, now: datetime, snapshot: FeatureSnapshot) -> Evidence:
-        if self._transforms and self.candles is not None:
-            snapshot = transform_from_store(self.candles, snapshot, session=self.session)
+        candles = self.candles
+        if self._transforms and candles is not None:  # `__post_init__` refused None
+            # Outside the `try` on purpose: `transform` raises only on a schema mismatch,
+            # a programming error that must stop the run; a bar gap is a None feature,
+            # which the model refuses below.
+            snapshot = transform_from_store(candles, snapshot, session=self.session)
         try:
             return Evidence(forecast=predict_for_evaluation(self.model, snapshot, now=now))
         except Refused:
@@ -203,6 +216,7 @@ def replay(
     techniques: Sequence[Technique] = DEFAULT_TECHNIQUES,
 ) -> ReplayResult:
     enabled = list(enabled)
+    session = SourceRegistry(candles.conn).resolve_schedule(candles.dataset_version, session)
     window = lookback(techniques)
     tfs = list(dict.fromkeys([timeframe, *context_timeframes]))
     # every bar opening in [start, end), including the last one, which only becomes

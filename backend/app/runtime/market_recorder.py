@@ -94,6 +94,7 @@ class MarketRecorder:
         session: SessionSchedule | None,
         techniques: Sequence[Technique] = DEFAULT_TECHNIQUES,
     ) -> None:
+        predictors = list(predictors)  # checked and kept: a generator is read once
         if not all(isinstance(p, LoadedPredictor) for p in predictors):
             raise Refused("the recorder takes approved models only: never an evaluation load")
         self._conn, self._candles, self._symbol = conn, candles, symbol

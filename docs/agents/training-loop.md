@@ -301,9 +301,10 @@ All four were open before #127; each is now **[built]** in #127 (branch `feat/12
   - the card's `weights_hash` pins the weights file;
   - the card itself is pinned through its manifest: `ModelCard.manifest()` adds `CARD_PIN` + `<sha256 of the canonical card JSON>` to `StrategyManifest.dependencies` whenever `weights_hash` is set. A card is no longer inside the hashed module, so an edited cutoff or `calibrated` claim is refused as "not the registered card".
 - No contract schema changed: `ModelCard` is not in `docs/contracts`, and `gen_schemas.py` produced no diff.
+- **Limit:** `load_model` (the approved path) still calls `build()` with no arguments, so an adapter registered for SHADOW/DEMO would fail with a bare `TypeError` instead of `Refused`. Nothing approves an adapter before #133, which teaches `load_model` the `build(card, weights)` signature.
 
 **3. Evidence provider input [built #127].**
-- Replay's `EvidenceProvider` is `(now, snapshot) -> Evidence`. The step passes the snapshot it already built, with the session and techniques it used. `EvaluationEvidence(model)` is the model-backed provider; a refused prediction gives no forecast, so M05 waits.
+- Replay's `EvidenceProvider` is `(now, snapshot) -> Evidence`. The step passes the snapshot it already built, with the session and techniques it used. `EvaluationEvidence(model)` is the model-backed provider; a refused prediction gives no forecast, so M05 waits. Given candles, it and `replay` read a version bound to a data source on that source's schedule (`SourceRegistry.resolve_schedule`), as the recorder and the export do; another schedule given is refused. A transform error (a schema mismatch, a programming error) stops the run; a bar gap is a None feature, which the model refuses.
 - `DecisionLoop` keeps `(now)` for now: `journal_evidence` has about 20 call sites. Switch it when a live model provider is wired (#131/#133).
 
 **4. Tracer fixture [built #127]** (`tests/integration/test_training_tracer.py`, `tests/support/tracer.py`).

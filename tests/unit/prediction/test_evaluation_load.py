@@ -20,6 +20,8 @@ from app.decision.fusion import Costs, Evidence
 from app.learning.bars import Horizon, Provenance
 from app.learning.experience import ExperienceLog
 from app.market_data.features import lookback
+from app.market_data.session import CME_GLOBEX_GC
+from app.market_data.sources import SourceRegistry
 from app.market_data.store import CandleStore
 from app.prediction.adapters import barrier_softmax
 from app.prediction.baseline import BASELINE
@@ -309,3 +311,16 @@ def test_pickled_weights_are_refused_even_when_pinned(conn: sqlite3.Connection) 
     reg.register("model", card.manifest(), actor="m07")
     with pytest.raises(Refused):
         _evaluate(reg, card=card, weights=pickled)
+
+
+def test_evaluation_evidence_reads_on_the_bound_source_schedule(
+    conn: sqlite3.Connection, registry: ArtifactRegistry
+) -> None:
+    """Scored on the schedule the version was validated against, as the recorder and the
+    export read it: never on another one a caller passes (train/serve parity)."""
+    candles = CandleStore(conn, dataset_version="v-duka")
+    bound = SourceRegistry(conn).register("v-duka", "dukascopy")
+    assert EvaluationEvidence(_evaluate(registry), candles).session == bound
+    assert EvaluationEvidence(_evaluate(registry), candles, bound).session == bound
+    with pytest.raises(ValueError, match="validated against"):
+        EvaluationEvidence(_evaluate(registry), candles, CME_GLOBEX_GC)
