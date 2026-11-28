@@ -332,7 +332,7 @@ All four were open before #127; each is now **[built]** in #127 (branch `feat/12
 
 ## 11. System backtest (#131)
 
-**Status:** [built #131]. A risk path: it runs `DecisionLoop`, M06 and the `FakeBroker`, so it needs an independent review before merge. Module: `app/validation/system_backtest.py`; regime rule: `app/validation/regimes.py`; tests: `tests/integration/test_system_backtest.py`, `tests/unit/validation/test_regimes.py`.
+**Status:** [built #131]. A risk path: it runs `DecisionLoop`, M06 and the `FakeBroker`. Its independent review ran at 3f9f491; the major it found (no seal) was fixed in 4fb958d, and the delta reviews through a38c4c1 found no blocker or major. An unbound dataset version is treated as synthetic, because every real import binds its version (`import_history`). Module: `app/validation/system_backtest.py`; regime rule: `app/validation/regimes.py`; tests: `tests/integration/test_system_backtest.py`, `tests/unit/validation/test_regimes.py`.
 
 **A backtest is not a real-market result.** Its numbers describe the system on stored bars under the listed simplifications. Only Shadow/Demo on the real market (#17) can confirm them, and none of them is a profit claim.
 

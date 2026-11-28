@@ -17,8 +17,10 @@ One step per driving bar, at its `available_at` (the clock follows bar availabil
 - **Fresh database per run** (in memory): M06's latest-by-seq reads cannot see another
   run. The fake broker starts with no position, so no Manual Position exists to touch,
   and only M06 writes to it.
-- **Point in time.** Every bar read goes through `_PointInTime`, which raises `LookAhead`
-  on any bar or query later than the step. Regime tags use only days that had ended.
+- **Point in time.** Every bar read by the loop, the model and the experience log goes
+  through `_PointInTime`, which raises `LookAhead` on any bar or query later than the step.
+  The setup history read is filtered by open time and `known_at` instead. Regime tags use
+  only days that had ended.
 - **Live paths never run.** Only an `EvaluationPredictor` is accepted; `DecisionLoop`
   itself still refuses `EvaluationEvidence`. `_EvaluationLoop` is the one override of the
   loop's evidence seam.
@@ -817,6 +819,9 @@ def run_system_backtest(
     spec = replace(spec, session=sources.resolve_schedule(candles.dataset_version, spec.session))
     # The holdout seal (#128), as the export applies it: the stepped window [start, end).
     # The lookback history before `start` is a causal input, not evaluation (protocol §3).
+    # An unbound version is synthetic (scenarios, fixtures): every real import binds its
+    # version before it stores a bar (`import_history`, market_data/history.py), so real
+    # data always meets the seal here. The recorder treats an unbound version the same way.
     require_unsealed(sources.source_of(candles.dataset_version), spec.end, start=spec.start,
                      opening=opening)  # fmt: skip
     guarded = _PointInTime(candles)
