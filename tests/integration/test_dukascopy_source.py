@@ -110,13 +110,14 @@ def test_a_truncated_file_is_refused() -> None:
 
 def test_the_fetcher_caches_rate_limits_and_sends_a_generic_user_agent(tmp_path: Path) -> None:
     url = day_url("XAUUSD", "BID", date(2024, 1, 2))
-    transport, sleep = FakeTransport({url: b"abc"}), FakeSleep()
+    body = _encode([(0, 2000, 2000, 2000, 2000, 1)])
+    transport, sleep = FakeTransport({url: body}), FakeSleep()
     fetcher = DukascopyFetcher(tmp_path, transport=transport, sleep=sleep, interval=1.5)
-    assert fetcher.day_file("XAUUSD", "BID", date(2024, 1, 2)) == b"abc"
-    assert fetcher.day_file("XAUUSD", "BID", date(2024, 1, 2)) == b"abc"  # from the cache
+    assert fetcher.day_file("XAUUSD", "BID", date(2024, 1, 2)) == body
+    assert fetcher.day_file("XAUUSD", "BID", date(2024, 1, 2)) == body  # from the cache
     assert len(transport.calls) == 1 and transport.calls[0][1] == USER_AGENT
     assert "@" not in USER_AGENT  # no personal data
-    assert (tmp_path / "XAUUSD" / "2024" / "2024-01-02_BID.bi5").read_bytes() == b"abc"
+    assert (tmp_path / "XAUUSD" / "2024" / "2024-01-02_BID.bi5").read_bytes() == body
     fetcher.day_file("XAUUSD", "ASK", date(2024, 1, 2))  # 404: cached as no data
     assert sleep.slept == [1.5]  # one pause between the two requests, none before the first
     assert fetcher.day_file("XAUUSD", "ASK", date(2024, 1, 2)) == b""
@@ -125,11 +126,12 @@ def test_the_fetcher_caches_rate_limits_and_sends_a_generic_user_agent(tmp_path:
 
 def test_the_fetcher_retries_with_backoff_then_gives_up(tmp_path: Path) -> None:
     url = day_url("XAUUSD", "BID", date(2024, 1, 2))
-    transport = FakeTransport({url: b"ok"}, {url: [503, 503, 200]})
+    ok = _encode([(0, 2000, 2000, 2000, 2000, 1)])
+    transport = FakeTransport({url: ok}, {url: [503, 503, 200]})
     sleep = FakeSleep()
     fetcher = DukascopyFetcher(tmp_path, transport=transport, sleep=sleep, interval=1.0,
                                attempts=3, backoff=5.0)  # fmt: skip
-    assert fetcher.day_file("XAUUSD", "BID", date(2024, 1, 2)) == b"ok"
+    assert fetcher.day_file("XAUUSD", "BID", date(2024, 1, 2)) == ok
     assert sleep.slept == [5.0, 10.0]  # backoff doubles; nothing is cached on a failure
     stuck = FakeTransport({}, {url: [503] * 9})
     fetcher = DukascopyFetcher(tmp_path / "x", transport=stuck, sleep=FakeSleep(), attempts=3)
@@ -263,3 +265,21 @@ def test_the_reference_day_check_catches_a_wrong_field_order_scale_or_side() -> 
     assert any("outside" in p for p in check_day(tenfold, good_ask, lo, hi))
     assert any("below bid" in p for p in check_day(good_ask, good_bid, lo, hi))
     assert check_day([], [], lo, hi) == ["no bid candles", "no ask candles"]
+
+
+def test_a_200_body_that_does_not_decode_is_refused_and_not_cached(tmp_path: Path) -> None:
+    """A CDN error page served with HTTP 200 must not poison the cache for good."""
+    url = day_url("XAUUSD", "BID", date(2024, 1, 2))
+    fetcher = DukascopyFetcher(tmp_path, transport=FakeTransport({url: b"<html>busy</html>"}),
+                               sleep=FakeSleep())  # fmt: skip
+    with pytest.raises(ValueError):
+        fetcher.day_file("XAUUSD", "BID", date(2024, 1, 2))
+    assert not fetcher.path("XAUUSD", "BID", date(2024, 1, 2)).exists()
+
+
+def test_an_ask_below_the_bid_gives_no_spread(tmp_path: Path) -> None:
+    """A negative spread is bad data, never a cost: the bar keeps its prices, not the spread."""
+    day = date(2026, 1, 7)
+    start = datetime(2026, 1, 7, tzinfo=UTC)
+    (bar,) = _source(tmp_path, _day(day, None, ask_over=-0.25)).m1_bars(start, start + M1)
+    assert bar.spread is None and bar.close == D("2000.05")

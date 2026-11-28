@@ -1,9 +1,10 @@
 """Dukascopy XAUUSD M1 candles from the public datafeed (#128, PRD #120 slice 1; DAT-01).
 
-Owner decision 2026-11-28: Dukascopy XAUUSD is the primary training corpus (free and
-publicly distributed; `docs/research/2026-11-28-dukascopy-terms.md` keeps the terms as
-history). Raw files are cached under the gitignored `data/historical/dukascopy/` and never
-committed.
+Owner decision 2026-11-28: free, publicly distributed data is allowed. HistData is the
+bulk training corpus (`histdata.py`); Dukascopy supplies the spread measurement and gap
+fill, fetched serially because it throttles hard
+(`docs/research/2026-11-28-dukascopy-terms.md` keeps the terms as history). Raw files are
+cached under the gitignored `data/historical/dukascopy/` and never committed.
 
 Format (the public datafeed, as decoded by the common open-source readers; **[PROPOSED]
 until checked against a known day's price**, see `PRICE_DIVISOR`):
@@ -102,7 +103,10 @@ def decode_candles(raw: bytes, day: date) -> list[Candle]:
     if len(raw) > MAX_RAW:
         raise ValueError(f"{day}: {len(raw)} compressed bytes is over the {MAX_RAW} cap")
     decoder = lzma.LZMADecompressor()
-    data = decoder.decompress(raw, max_length=MAX_RECORDS * RECORD.size + 1)
+    try:
+        data = decoder.decompress(raw, max_length=MAX_RECORDS * RECORD.size + 1)
+    except lzma.LZMAError as exc:  # e.g. an error page served with HTTP 200
+        raise ValueError(f"{day}: not an LZMA day file ({exc})") from None
     if len(data) > MAX_RECORDS * RECORD.size:
         raise ValueError(f"{day}: more than {MAX_RECORDS} records")
     if not decoder.eof:
@@ -180,6 +184,7 @@ class DukascopyFetcher:
         if path.exists():
             return path.read_bytes()
         body = self._get(day_url(symbol, side, day))
+        decode_candles(body, day)  # cache only a file that decodes: a bad body never sticks
         write_atomic(path, body)
         return body
 
@@ -223,4 +228,6 @@ class DukascopyM1Source:
                 continue  # no tick in that minute
             a = ask.get(c.open_time)
             yield M1Bar(c.open_time, c.open, c.high, c.low, c.close, c.volume,
-                        spread=None if a is None else a.close - c.close)  # fmt: skip
+                        # an ask below the bid is bad data, never a (negative) cost
+                        spread=None if a is None or a.close < c.close
+                        else a.close - c.close)  # fmt: skip

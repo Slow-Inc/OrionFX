@@ -268,3 +268,14 @@ def test_an_ambiguous_or_missing_new_york_time_refuses_the_file(tmp_path: Path, 
     path.write_bytes(_zip({"DAT_ASCII_XAUUSD_M1_2021.csv": f"{stamp};1;1;1;1;0\r\n".encode()}))
     with pytest.raises(ValueError, match="line 1"):
         list(HistDataM1Source(tmp_path).m1_bars(datetime(2021, 1, 1, tzinfo=UTC), LATER))
+
+
+def test_a_year_file_supersedes_cached_month_files_of_that_year(tmp_path: Path) -> None:
+    """In January the year just ended moves from month files to one year file: both may sit
+    in the cache. They overlap, so only the year file is read (and sorting them mixed
+    must not crash)."""
+    folder = tmp_path / "XAUUSD"
+    folder.mkdir()
+    for tag in ("2026", "202601", "202602", "2027" + "03", "2025"):
+        (folder / f"HISTDATA_XAUUSD_M1_{tag}.zip").write_bytes(b"")
+    assert [p.tag for p in HistDataM1Source(tmp_path).periods()] == ["2025", "2026", "202703"]

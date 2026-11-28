@@ -25,7 +25,8 @@ run of them flat instead of calling it a gap. A source's key names its import ru
 binding, so changing another rule for stored data needs a new key, not an edit.
 
 `dukascopy-xauusd` is Dukascopy's public XAUUSD M1 datafeed, bid with the close spread
-(`dukascopy.py`): the primary training corpus by owner decision 2026-11-28. `dukascopy`
+(`dukascopy.py`): the spread source and gap fill; `histdata-xauusd` (`histdata.py`) is the
+bulk training corpus, both by owner decision 2026-11-28. `dukascopy`
 is a converted export read through the generic CSV format. `firstrate-gc` is FirstRate's
 ratio-adjusted continuous GC 1-minute series: gold futures trades as a proxy for spot
 XAUUSD, kept for reference. Its prices are not tradable spot levels.
@@ -119,9 +120,9 @@ def require_unsealed(
 ) -> None:
     """Refuse a window of a sealed data source that ends after its `SEALED_FROM`, unless
     it starts after the holdout (fresh forward data) or the holdout was opened (`opening`).
-    Even then the window must end by the holdout's end and, if it has a `start`, must not
-    read the unread slice, which v1 never opens. A window with no `start` (the recorder)
-    is taken to start at the beginning.
+    Even then the window must end by the holdout's end, must state its `start`, and must
+    not read the unread slice, which v1 never opens. Without an opening, a window with no
+    `start` is taken to start at the beginning.
 
     Callers: `export_dataset`, `MarketRecorder` (its window ends at its clock) and the
     statistics (`era_costs` takes `sealed_from`). TODO(#131): `run_system_backtest` calls
@@ -138,7 +139,10 @@ def require_unsealed(
                      " and unread slice, #132): end the window by then")  # fmt: skip
     if end > HOLDOUT[1]:
         raise Sealed(f"the window ends after the holdout ({HOLDOUT[1].isoformat()})")
-    if start is not None and start < UNREAD_SLICE[1]:
+    if start is None:
+        raise Sealed("an opened holdout needs the window's start, so the unread slice is"
+                     " checked: pass `start`")  # fmt: skip
+    if start < UNREAD_SLICE[1]:
         raise Sealed("an opened holdout still never reads the unread slice: start the window"
                      f" at {HOLDOUT[0].isoformat()} or later")  # fmt: skip
 

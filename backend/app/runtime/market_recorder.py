@@ -108,7 +108,8 @@ class MarketRecorder:
         self._session = registry.resolve_schedule(candles.dataset_version, session)
         self._source = registry.source_of(candles.dataset_version)
         self._opening = opening
-        require_unsealed(self._source, clock(), opening=opening)  # refused up front, too
+        if opening is None:  # refused up front, too; an opened pass is checked per pass,
+            require_unsealed(self._source, clock())  # where its start is known
         self._timeframes = [timeframe, *context_timeframes]
         self._horizons = list(horizons)
         step = TIMEFRAME_DURATION[timeframe]
@@ -145,15 +146,20 @@ class MarketRecorder:
             self._report(HealthStatus.OK, None)
 
     def _record(self, now: datetime) -> None:
-        # A real source's window ends at the clock: a backfill past its seal is refused.
-        require_unsealed(self._source, now, opening=self._opening)
         tf = self._timeframes[0]
         version = self._candles.dataset_version
         last = self._log.last_recorded(self._symbol, tf, FEATURE_SCHEMA, version)
         live_after = now - TIMEFRAME_DURATION[tf] * LIVE_WITHIN
         mode = self._mode()
-        for bar in self._candles.bars(self._symbol, tf, as_of=now,
-                                      after=None if last is None else last[1]):  # fmt: skip
+        bars = self._candles.bars(self._symbol, tf, as_of=now,
+                                  after=None if last is None else last[1])  # fmt: skip
+        # A real source's window ends at the clock, and starts at this pass's first bar: a
+        # backfill past its seal is refused, and an opened one never records the unread
+        # slice (#128).
+        if bars or self._opening is None:  # an opened pass with nothing to record reads nothing
+            require_unsealed(self._source, now, start=bars[0].open_time if bars else None,
+                             opening=self._opening)  # fmt: skip
+        for bar in bars:
             if last is not None and bar.close_time <= last[0]:
                 continue  # a late bar: its slot is already past
             known = {

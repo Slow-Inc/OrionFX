@@ -37,7 +37,8 @@ def test_past_the_seal_needs_an_opened_holdout() -> None:
     with pytest.raises(Sealed, match="sealed from 2023-11-28"):
         require_unsealed("dukascopy-xauusd", _t(2023, 11, 29))
     require_unsealed("dukascopy-xauusd", HOLDOUT[1], start=HOLDOUT[0], opening=Opened())
-    require_unsealed("dukascopy-xauusd", HOLDOUT[1], opening=Opened())  # a recorder: no start
+    with pytest.raises(Sealed, match="start"):  # an opened window must say where it starts
+        require_unsealed("dukascopy-xauusd", HOLDOUT[1], opening=Opened())
 
 
 def test_fresh_forward_data_after_both_windows_is_free() -> None:

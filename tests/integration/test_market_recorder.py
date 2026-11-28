@@ -289,3 +289,27 @@ def test_each_snapshot_is_built_from_the_recorders_own_techniques(
     cut = build_feature_snapshot("XAUUSD", known, at, tracer.TECHNIQUES)
     full = build_feature_snapshot("XAUUSD", known, at, DEFAULT_TECHNIQUES)
     assert set(last.values) == set(cut.values) < set(full.values)
+
+
+def test_an_opened_recorder_never_records_the_unread_slice(conn: sqlite3.Connection) -> None:
+    """After `open_holdout` a backfill still refuses bars of the unread slice (#128): the
+    recorder states where its pass starts, so the seal can see it."""
+    from tests.support.seal import Opened
+
+    from app.market_data.sources import HOLDOUT, UNREAD_SLICE, SourceRegistry
+
+    SourceRegistry(conn).register("sealed", "dukascopy-xauusd")
+    candles = CandleStore(conn, dataset_version="sealed")
+    start = UNREAD_SLICE[0] + timedelta(days=5)
+    for i in range(40):
+        t, p = start + i * STEP, D(2000 + i)
+        candles.save(CandleClosed(
+            symbol="XAUUSD", timeframe=M15, open_time=t, close_time=t + STEP, open=p,
+            high=p + 1, low=p - 1, close=p, volume=D(100), spread=D("0.20"),
+            available_at=t + STEP + LAG,
+        ))  # fmt: skip
+    rec = MarketRecorder(conn, session=None, candles=candles, symbol="XAUUSD", timeframe=M15,
+                         context_timeframes=[], horizons=[H4], provenance=Provenance.BACKFILL,
+                         clock=Clock(HOLDOUT[0]), opening=Opened())  # fmt: skip
+    rec.tick()
+    assert _rows(conn, "learning_snapshots") == []

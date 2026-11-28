@@ -252,8 +252,13 @@ class HistDataM1Source:
         self._cache = cache_dir
 
     def periods(self) -> list[Period]:
-        return sorted(Period.from_tag(p.stem.removeprefix(PREFIX))
-                      for p in (self._cache / "XAUUSD").glob(f"{PREFIX}*.zip"))  # fmt: skip
+        """The cached periods in time order. A year file supersedes month files of the same
+        year (they overlap: the months were fetched while the year was current)."""
+        found = [Period.from_tag(p.stem.removeprefix(PREFIX))
+                 for p in (self._cache / "XAUUSD").glob(f"{PREFIX}*.zip")]  # fmt: skip
+        years = {p.year for p in found if p.month is None}
+        return sorted((p for p in found if p.month is None or p.year not in years),
+                      key=lambda p: (p.year, p.month or 0))  # fmt: skip
 
     def m1_bars(self, start: datetime, end: datetime) -> Iterator[M1Bar]:
         for period in self.periods():
