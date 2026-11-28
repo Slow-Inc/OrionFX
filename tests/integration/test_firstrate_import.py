@@ -34,9 +34,10 @@ NAME = "GC_full_1min_continuous_ratio_adjusted.txt"
 
 
 OPENED = Opened()
-"""The fixtures lie in protocol v1's sealed holdout, so recording them needs an opening."""
-# Wednesday 2026-01-07: New York is UTC-5 (EST), so the CME break is 22:00-23:00 UTC.
-WED = datetime(2026, 1, 7, tzinfo=UTC)
+"""Labelling at `LATER` and the summer row (2026-07-08) lie in protocol v1's sealed holdout,
+so recording them needs an opening. The imports themselves end before the seal (#178)."""
+# Wednesday 2022-01-05: New York is UTC-5 (EST), so the CME break is 22:00-23:00 UTC.
+WED = datetime(2022, 1, 5, tzinfo=UTC)  # before the seal (#178)
 
 
 def _et(text: str) -> datetime:
@@ -87,11 +88,11 @@ def _stored(conn: sqlite3.Connection, tf: Timeframe, version: str = "frd-gc-v1")
 
 def test_eastern_bar_start_times_convert_to_utc_across_dst(tmp_path: Path) -> None:
     path = tmp_path / NAME
-    path.write_text("2026-01-07 15:00:00,2000.1,2000.5,1999.9,2000.2,12\n"
+    path.write_text("2022-01-05 15:00:00,2000.1,2000.5,1999.9,2000.2,12\n"
                     "2026-07-08 15:00:00,2400.1,2400.5,2399.9,2400.2,3.5\n",
                     encoding="utf-8")  # fmt: skip
     winter, summer = FirstRateGcSource(path).m1_bars(WED, LATER)
-    assert winter.open_time == datetime(2026, 1, 7, 20, tzinfo=UTC)  # EST, UTC-5
+    assert winter.open_time == datetime(2022, 1, 5, 20, tzinfo=UTC)  # EST, UTC-5
     assert summer.open_time == datetime(2026, 7, 8, 19, tzinfo=UTC)  # EDT, UTC-4
     assert (winter.open, winter.high, winter.low, winter.close) == (
         D("2000.1"), D("2000.5"), D("1999.9"), D("2000.2"))  # fmt: skip
@@ -130,14 +131,14 @@ def test_an_ambiguous_or_missing_eastern_time_refuses_the_file(tmp_path: Path, l
 
 @pytest.mark.parametrize(
     "line",
-    ["2026-01-07 15:00:00,1,1,1,1",  # a column short
-     "2026-01-07T15:00:00Z,1,1,1,1,1",  # not FirstRate's datetime format
-     "2026-01-07 15:00:00,abc,1,1,1,1",
+    ["2022-01-05 15:00:00,1,1,1,1",  # a column short
+     "2022-01-05T15:00:00Z,1,1,1,1,1",  # not FirstRate's datetime format
+     "2022-01-05 15:00:00,abc,1,1,1,1",
      "timestamp,open,high,low,close,volume"],  # a header only ever comes first
 )  # fmt: skip
 def test_a_malformed_row_refuses_the_file(tmp_path: Path, line: str) -> None:
     path = tmp_path / NAME
-    path.write_text("2026-01-07 14:59:00,1,1,1,1,1\n" + line + "\n", encoding="utf-8")
+    path.write_text("2022-01-05 14:59:00,1,1,1,1,1\n" + line + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="line 2"):
         list(FirstRateGcSource(path).m1_bars(WED, LATER))
 
@@ -184,7 +185,7 @@ def test_a_short_no_trade_run_is_filled_flat_and_is_not_a_gap(
 ) -> None:
     """15 open minutes with no trade (15:28-15:42 ET): flat bars at the previous close,
     volume 0. The two M5 bars made only of them carry NO_TRADE; nothing is a GAP."""
-    quiet = (_et("2026-01-07 15:28"), _et("2026-01-07 15:43"))
+    quiet = (_et("2022-01-05 15:28"), _et("2022-01-05 15:43"))
     starts = _minutes(WED.replace(hour=20), WED.replace(hour=21), skip=[quiet])
     report = _import(conn, _write(tmp_path / NAME, starts), end=WED.replace(hour=21))
     assert report.filled_runs == [15] and report.filled_minutes == 15
@@ -192,13 +193,13 @@ def test_a_short_no_trade_run_is_filled_flat_and_is_not_a_gap(
     m5 = {b.open_time: b for b in _stored(conn, Timeframe.M5)}
     assert len(m5) == 12
     last_close = D(2000) + 27 + D("0.1")  # the 15:27 bar's close
-    for t in (_et("2026-01-07 15:30"), _et("2026-01-07 15:35")):
+    for t in (_et("2022-01-05 15:30"), _et("2022-01-05 15:35")):
         bar = m5[t]
         assert bar.quality_flags == [QualityFlag.NO_TRADE.value]
         assert bar.open == bar.high == bar.low == bar.close == last_close
         assert bar.volume == D(0) and bar.spread is None
-    assert m5[_et("2026-01-07 15:25")].quality_flags == []  # it holds real trades
-    assert m5[_et("2026-01-07 15:40")].quality_flags == []
+    assert m5[_et("2022-01-05 15:25")].quality_flags == []  # it holds real trades
+    assert m5[_et("2022-01-05 15:40")].quality_flags == []
     assert all(QualityFlag.GAP.value not in b.quality_flags
                for tf in Timeframe for b in _stored(conn, tf))  # fmt: skip
 
@@ -206,29 +207,29 @@ def test_a_short_no_trade_run_is_filled_flat_and_is_not_a_gap(
 def test_a_run_longer_than_the_limit_is_a_real_gap(
     conn: sqlite3.Connection, tmp_path: Path
 ) -> None:
-    hole = (_et("2026-01-07 15:28"), _et("2026-01-07 15:44"))  # 16 minutes
+    hole = (_et("2022-01-05 15:28"), _et("2022-01-05 15:44"))  # 16 minutes
     starts = _minutes(WED.replace(hour=20), WED.replace(hour=21), skip=[hole])
     report = _import(conn, _write(tmp_path / NAME, starts), end=WED.replace(hour=21))
     assert report.filled_runs == [] and report.unexpected_gaps(Timeframe.M5) == 2
     m5 = {b.open_time: b for b in _stored(conn, Timeframe.M5)}
-    assert _et("2026-01-07 15:30") not in m5
-    assert m5[_et("2026-01-07 15:40")].quality_flags == [QualityFlag.GAP.value]
+    assert _et("2022-01-05 15:30") not in m5
+    assert m5[_et("2022-01-05 15:40")].quality_flags == [QualityFlag.GAP.value]
 
 
 def test_a_run_never_spans_a_scheduled_closure(conn: sqlite3.Connection, tmp_path: Path) -> None:
     """Last trade 16:54 ET, first after the break 18:03 ET. The 3 open minutes after the
     reopen are a run and are filled. The 5 before the close have no trade after them in
     their session: filling them would look past the break, so they stay a real gap."""
-    quiet = [(_et("2026-01-07 16:55"), _et("2026-01-07 17:00")),
-             (_et("2026-01-07 18:00"), _et("2026-01-07 18:03"))]  # fmt: skip
+    quiet = [(_et("2022-01-05 16:55"), _et("2022-01-05 17:00")),
+             (_et("2022-01-05 18:00"), _et("2022-01-05 18:03"))]  # fmt: skip
     starts = _minutes(WED.replace(hour=21), WED + timedelta(days=1), skip=quiet)
     report = _import(conn, _write(tmp_path / NAME, starts), start=WED.replace(hour=21))
     assert report.filled_runs == [3] and report.fits
     assert report.unexpected_gaps(Timeframe.M5) == 1
     m5 = {b.open_time: b for b in _stored(conn, Timeframe.M5)}
-    assert _et("2026-01-07 16:55") not in m5
-    assert m5[_et("2026-01-07 18:00")].quality_flags == [QualityFlag.GAP.value]
-    assert not any(_et("2026-01-07 17:00") <= t < _et("2026-01-07 18:00") for t in m5)
+    assert _et("2022-01-05 16:55") not in m5
+    assert m5[_et("2022-01-05 18:00")].quality_flags == [QualityFlag.GAP.value]
+    assert not any(_et("2022-01-05 17:00") <= t < _et("2022-01-05 18:00") for t in m5)
 
 
 def test_a_run_after_a_closure_at_the_range_start_is_filled_as_one_pass(
@@ -236,14 +237,14 @@ def test_a_run_after_a_closure_at_the_range_start_is_filled_as_one_pass(
 ) -> None:
     """The range starts at the 18:00 ET reopen, with no trade until 18:03. The run is
     seeded by the 16:59 bar, over an hour earlier: the MAX_CLOSED lead reads it."""
-    quiet = (_et("2026-01-07 18:00"), _et("2026-01-07 18:03"))
+    quiet = (_et("2022-01-05 18:00"), _et("2022-01-05 18:03"))
     path = _write(tmp_path / NAME, _minutes(WED.replace(hour=21), WED + timedelta(days=1),
                                             skip=[quiet]))  # fmt: skip
     _import(conn, path, start=WED.replace(hour=21), dataset_version="one-pass")
     report = _import(conn, path, start=WED.replace(hour=23))
     assert report.filled_runs == [3] and report.unexpected_gaps(Timeframe.M5) == 0
     m5 = _stored(conn, Timeframe.M5)
-    assert m5[0].open_time == _et("2026-01-07 18:00") and m5[0].quality_flags == []
+    assert m5[0].open_time == _et("2022-01-05 18:00") and m5[0].quality_flags == []
     assert m5 == [b for b in _stored(conn, Timeframe.M5, "one-pass")
                   if b.open_time >= WED.replace(hour=23)]  # fmt: skip
 
@@ -254,31 +255,31 @@ def test_a_run_holding_a_dropped_row_is_a_real_gap(
 ) -> None:
     """A row dropped by validation in 15:28-15:42 ET means the minute had data that was
     bad, not that it had no trade: the run is never filled."""
-    quiet = (_et("2026-01-07 15:28"), _et("2026-01-07 15:43"))
+    quiet = (_et("2022-01-05 15:28"), _et("2022-01-05 15:43"))
     path = _write(tmp_path / NAME, _minutes(WED.replace(hour=20), WED.replace(hour=21),
                                             skip=[quiet]))  # fmt: skip
     lines = path.read_text(encoding="utf-8").splitlines()
-    after = next(i for i, x in enumerate(lines) if x.startswith("2026-01-07 15:43"))
+    after = next(i for i, x in enumerate(lines) if x.startswith("2022-01-05 15:43"))
     if drop == "invalid":
-        lines.insert(after, "2026-01-07 15:35:00,1,0,2,1,1")  # crossed: high below low
+        lines.insert(after, "2022-01-05 15:35:00,1,0,2,1,1")  # crossed: high below low
     else:
-        lines.insert(after + 1, _row(_et("2026-01-07 15:35"), D(2000)))  # after 15:43
+        lines.insert(after + 1, _row(_et("2022-01-05 15:35"), D(2000)))  # after 15:43
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     report = _import(conn, path, end=WED.replace(hour=21))
     assert sum(report.issues.values()) == 1 and report.filled_runs == []
     m5 = {b.open_time: b for b in _stored(conn, Timeframe.M5)}
-    assert _et("2026-01-07 15:30") not in m5 and _et("2026-01-07 15:35") not in m5
-    assert m5[_et("2026-01-07 15:40")].quality_flags == [QualityFlag.GAP.value]
+    assert _et("2022-01-05 15:30") not in m5 and _et("2022-01-05 15:35") not in m5
+    assert m5[_et("2022-01-05 15:40")].quality_flags == [QualityFlag.GAP.value]
 
 
 def test_a_run_with_no_trade_after_it_in_the_range_is_not_filled(
     conn: sqlite3.Connection, tmp_path: Path
 ) -> None:
     """Without a later trade, nothing says trading resumed: the tail stays missing."""
-    starts = _minutes(WED.replace(hour=20), _et("2026-01-07 15:50"))
+    starts = _minutes(WED.replace(hour=20), _et("2022-01-05 15:50"))
     report = _import(conn, _write(tmp_path / NAME, starts), end=WED.replace(hour=21))
     assert report.filled_runs == []
-    assert max(b.open_time for b in _stored(conn, Timeframe.M5)) == _et("2026-01-07 15:45")
+    assert max(b.open_time for b in _stored(conn, Timeframe.M5)) == _et("2022-01-05 15:45")
 
 
 def test_extending_a_range_that_ended_inside_a_no_trade_run_is_refused(
@@ -287,7 +288,7 @@ def test_extending_a_range_that_ended_inside_a_no_trade_run_is_refused(
     """The first import ends inside the 15:50-15:59 run, so its tail is a gap. A later,
     longer range would fill it and rebuild a stored bar differently: the store refuses
     (fail-closed). Import a new dataset version instead."""
-    quiet = (_et("2026-01-07 15:50"), _et("2026-01-07 16:00"))
+    quiet = (_et("2022-01-05 15:50"), _et("2022-01-05 16:00"))
     path = _write(tmp_path / NAME, _minutes(WED.replace(hour=20), WED.replace(hour=22),
                                             skip=[quiet]))  # fmt: skip
     _import(conn, path, end=WED.replace(hour=21))
@@ -305,7 +306,7 @@ def test_filled_bars_are_labelled_and_keep_technique_windows_whole(
     control: it stays a gap for both. The hole lies before the newest H1 bar (the label
     frontier), and the ATR window (16 M5 bars) ends at 15:20 ET so that it spans it."""
     for minutes, version in ((15, "short"), (16, "long")):
-        quiet = (_et("2026-01-07 14:28"), _et("2026-01-07 14:28") + minutes * M1)
+        quiet = (_et("2022-01-05 14:28"), _et("2022-01-05 14:28") + minutes * M1)
         path = _write(tmp_path / f"{version}_{NAME}", _minutes(
             WED.replace(hour=19), WED.replace(hour=21), skip=[quiet]))  # fmt: skip
         _import(conn, path, start=WED.replace(hour=19), end=WED.replace(hour=21),
@@ -318,7 +319,7 @@ def test_filled_bars_are_labelled_and_keep_technique_windows_whole(
         sql = "SELECT COUNT(*) FROM learning_unlabellable WHERE dataset_version = ?"
         unlabellable = conn.execute(sql, (version,)).fetchone()[0]
         bars = [b for b in candles.bars("XAUUSD", Timeframe.M5, as_of=LATER)
-                if b.open_time <= _et("2026-01-07 15:20")]  # fmt: skip
+                if b.open_time <= _et("2022-01-05 15:20")]  # fmt: skip
         atr = make_library(atr_n=3)["atr_3"]
         obs = observe(atr, bars, bars[-1].available_at, session=CME_GLOBEX_GC)
         gap_in_window = QualityFlag.GAP_IN_WINDOW in obs.quality_flags
@@ -331,11 +332,11 @@ def test_filled_bars_are_labelled_and_keep_technique_windows_whole(
 def test_rows_before_the_range_only_seed_the_fill(conn: sqlite3.Connection, tmp_path: Path) -> None:
     """The 15:59 ET bar seeds the 16:00-16:02 run; it is neither stored nor counted, and
     nor is a bad row before the range."""
-    quiet = (_et("2026-01-07 16:00"), _et("2026-01-07 16:03"))
+    quiet = (_et("2022-01-05 16:00"), _et("2022-01-05 16:03"))
     starts = _minutes(WED.replace(hour=20), WED.replace(hour=22), skip=[quiet])
     path = _write(tmp_path / NAME, starts)
     lines = path.read_text(encoding="utf-8").splitlines()
-    lines[30] = "2026-01-07 15:30:00,1,0,2,1,1"  # crossed: high below low
+    lines[30] = "2022-01-05 15:30:00,1,0,2,1,1"  # crossed: high below low
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     report = _import(conn, path, start=WED.replace(hour=21), end=WED.replace(hour=22))
     assert report.filled_runs == [3] and not report.issues
@@ -350,7 +351,7 @@ def test_a_resumed_import_fills_exactly_as_one_pass(
 ) -> None:
     """A no-trade run across a chunk edge (15:56-16:04 ET) needs the bar before the chunk.
     Re-running from the newest stored chunk must rebuild identical bars, not a GAP."""
-    quiet = (_et("2026-01-07 15:56"), _et("2026-01-07 16:05"))
+    quiet = (_et("2022-01-05 15:56"), _et("2022-01-05 16:05"))
     path = _write(tmp_path / NAME, _minutes(WED.replace(hour=20), WED.replace(hour=22),
                                             skip=[quiet]))  # fmt: skip
     _import(conn, path, end=WED.replace(hour=22), dataset_version="one-pass")

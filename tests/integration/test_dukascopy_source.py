@@ -170,9 +170,9 @@ def _source(tmp_path: Path, files: dict[str, bytes]) -> DukascopyM1Source:
 def test_bars_are_bid_with_the_close_spread_and_zero_volume_minutes_dropped(
     tmp_path: Path,
 ) -> None:
-    day = date(2026, 1, 7)
+    day = date(2022, 1, 5)
     source = _source(tmp_path, _day(day, None, zero_volume={1}))
-    start = datetime(2026, 1, 7, tzinfo=UTC)
+    start = datetime(2022, 1, 5, tzinfo=UTC)
     bars = list(source.m1_bars(start, start + 3 * M1))
     assert [b.open_time for b in bars] == [start, start + 2 * M1]  # minute 1 had no tick
     assert bars[0].open == D("2000") and bars[0].close == D("2000.05")
@@ -195,9 +195,9 @@ def test_dukascopy_xauusd_uses_the_broker_style_schedule_and_fills_no_tick_minut
 
 @pytest.mark.parametrize(
     ("day", "break_utc", "fits"),
-    [(date(2026, 1, 7), (22, 23), True),  # EST: 17:00-18:00 NY is 22:00-23:00 UTC
-     (date(2026, 7, 8), (21, 22), True),  # EDT: 21:00-22:00 UTC
-     (date(2026, 7, 8), (22, 23), False)],  # a fixed-UTC break does not fit in summer
+    [(date(2022, 1, 5), (22, 23), True),  # EST: 17:00-18:00 NY is 22:00-23:00 UTC
+     (date(2022, 7, 6), (21, 22), True),  # EDT: 21:00-22:00 UTC
+     (date(2022, 7, 6), (22, 23), False)],  # a fixed-UTC break does not fit in summer
 )  # fmt: skip
 def test_the_audit_places_the_daily_break_on_both_sides_of_us_dst(
     conn: sqlite3.Connection, tmp_path: Path, day: date, break_utc: tuple[int, int], fits: bool
@@ -279,8 +279,8 @@ def test_a_200_body_that_does_not_decode_is_refused_and_not_cached(tmp_path: Pat
 
 def test_an_ask_below_the_bid_gives_no_spread(tmp_path: Path) -> None:
     """A negative spread is bad data, never a cost: the bar keeps its prices, not the spread."""
-    day = date(2026, 1, 7)
-    start = datetime(2026, 1, 7, tzinfo=UTC)
+    day = date(2022, 1, 5)
+    start = datetime(2022, 1, 5, tzinfo=UTC)
     (bar,) = _source(tmp_path, _day(day, None, ask_over=-0.25)).m1_bars(start, start + M1)
     assert bar.spread is None and bar.close == D("2000.05")
 

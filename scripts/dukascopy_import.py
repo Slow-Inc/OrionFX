@@ -7,7 +7,9 @@ polite download can run in any order while the import stays in time order:
     uv run python scripts/dukascopy_import.py fetch --start 2022-01-01 --end 2026-11-28
     uv run python scripts/dukascopy_import.py fetch --start 2008-01-01 --end 2009-01-01
     uv run python scripts/dukascopy_import.py import --db <scratch.db> --start 2008-01-01 \\
-        --end 2026-11-28 --version duka-xau-v1
+        --end 2023-11-28 --version duka-xau-v1
+
+  An import `--end` past the seal (`SEALED_FROM`) is refused (#178).
 
 - `fetch` checks the price scale and the 0-based month on a reference day first, then
   downloads day files one at a time (`DukascopyFetcher`: pause, backoff, cache under
