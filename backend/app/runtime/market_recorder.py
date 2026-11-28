@@ -99,9 +99,7 @@ class MarketRecorder:
         opening: HoldoutToken | None = None,
         techniques: Sequence[Technique] = DEFAULT_TECHNIQUES,
     ) -> None:
-        self._predictors = list(predictors)  # checked and kept: a generator is read once
-        if not all(isinstance(p, LoadedPredictor) for p in self._predictors):
-            raise Refused("the recorder takes approved models only: never an evaluation load")
+        self.use_predictors(predictors)
         self._conn, self._candles, self._symbol = conn, candles, symbol
         self._techniques = list(techniques)
         self._lookback = lookback(self._techniques)
@@ -130,6 +128,14 @@ class MarketRecorder:
         self.refused: Counter[str] = Counter()
         """Refused predictions per model ref since start: a model that never speaks is
         visible, not silently dropped."""
+
+    def use_predictors(self, predictors: Sequence[LoadedPredictor]) -> None:
+        """The models it records from the next pass on: the autonomy roster (#133) swaps in
+        the champion and the shadowing candidates. Approved models only."""
+        kept = list(predictors)  # checked and kept: a generator is read once
+        if not all(isinstance(p, LoadedPredictor) for p in kept):
+            raise Refused("the recorder takes approved models only: never an evaluation load")
+        self._predictors = kept
 
     def tick(self) -> None:
         now = self._clock()
