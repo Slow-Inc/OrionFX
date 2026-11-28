@@ -31,7 +31,7 @@
 **Research:** protocol v1's §6 pre-run viability was rerun on Colab from a manual copy of main `273db3b` (reviewed code; the copy was not the scanned #134 bundle), under the draft v1 rule pending #171. It is **NON-VIABLE**, with numbers identical to the provisional run: median stressed cost/d at k = 1.0, 1.25, 1.5 and 2.0 is 0.52, 0.42, 0.35 and 0.26, against a bound of 0.10. v1 did not meet its targets. v2 options are proposals only. See `docs/research/2026-11-29-m04-v1-viability-rerun.md`.
 
 **Open:**
-- **Owner decisions:** #171 (protocol v1 and ADR 0002 delegation; the agent does not merge it), #150, `.env`.
+- **Owner decisions:** #171 (now only the protocol v1 draft; ADR 0002 was Accepted on 2026-11-29, #184), #150, `.env`.
 - **Follow-ups:** #159, #167, #169, #172, #174 (including the certifier-wiring blocker), #176 (gap fill), #178 (the import report audits bars past the seal).
 
 **Gates (batch-level, for the five code PRs merged this session: #165, #168, #170, #173, #175):**

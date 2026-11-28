@@ -3,7 +3,7 @@
 - **Status:** SNAPSHOT (2026-11-29). Price and label statistics only: no model was trained or scored, and every price, label and cost statistic below stops at the seal (2023-11-28).
 - **Seal disclosure.** The importer fetches whole calendar years and stores everything by design (`scripts/histdata_import.py:16`: the seal limits what may be read afterwards). So the throwaway Colab DB also held 2023-11-28 → 2023-12-31, the first month of the unread slice. The import report's three counts (M5 rows, in closed slots, unexpected gaps) are computed over the whole import, so they include that month. They are data-quality counts, not prices, returns, labels or costs, and no other statistic read those bars. The owner decides whether this exposure matters for the unread slice. Limiting the import audit to the seal is a follow-up (#178).
 - **Pre-declared** on #132 before launch: https://github.com/Slow-Inc/OrionFX/issues/132#issuecomment-7246024741 (created 2026-11-28T21:26:50Z and never edited: its `updated_at` equals `created_at`). Protocol v1 itself is not hashed yet: the record sits in PR #171, pending the owner. So this is a pre-run viability result under the draft rule, not a claim under a hashed protocol.
-- **Parent:** #132 (protocol v1), PRD #120. The protocol draft is in PR #171; ADR 0002 was Accepted on 2026-11-29 (#179).
+- **Parent:** #132 (protocol v1), PRD #120. The protocol draft is in PR #171; ADR 0002 was Accepted on 2026-11-29 (record on #120; PR #184).
 
 ## What ran
 
@@ -45,7 +45,7 @@ So the review and merge of #128 changed nothing in these statistics. The "provis
 
 ## v2: proposals only (not adopted)
 
-Protocol v1 §12 (in PR #171) drafts these. Choosing among them is a protocol-v2 decision. It needs research plus an advisor review and is recorded under ADR 0002 (Accepted 2026-11-29). Main's rule is that research proposes and never adopts.
+Protocol v1 §12 (in PR #171) drafts these. Choosing among them is a protocol-v2 decision. Under ADR 0002 (Accepted 2026-11-29) the agent certifies a v2 under Decision 3's rules: research plus an advisor review, never lowering a target after results. Nothing here is adopted yet.
 
 - **(a) A longer horizon** (needs a Change Request). This scales the barrier against a fixed cost.
 - **(b) A Demo-measured cost** instead of the stressed bound (needs #17: an MT5 demo account).
