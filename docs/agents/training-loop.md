@@ -32,7 +32,7 @@ Status: **LIVING** (2026-11-28). This is the operating manual for the autonomous
 | Historical bars | Import M1 bars and resample to M5/M15/H1, with spread (if the vendor has it) and a **data-source** tag separate from LIVE/BACKFILL. Validation matches live bars, and chunks are resumable. Sources: `CsvM1Source` (generic format), `FirstRateGcSource`, `HistDataM1Source` and `DukascopyM1Source`. | [built #128] (#156, this branch) |
 | Training source (bulk) | **HistData XAUUSD M1** (spot bid, from 2009), data source `histdata-xauusd`, schedule `XAUUSD_NY_1700`, by owner decision 2026-11-28. The file clock is **New York local time with DST** (America/New_York), converted to UTC; HistData's FAQ says EST without DST, but a Colab cross-check against Dukascopy matched at +4 h in July and +5 h in January (2026-11-28), and a fixed-EST import put the break at 22:00 UTC all year. Ambiguous or non-existent New York times refuse the file. No spread: the backtest's stressed spread applies; Dukascopy's median spread per (year, month, UTC hour) is a cost input only (`spread_profile`), never a feature. `HistDataFetcher` (page token, then the form POST; ≥ 3 s between requests; zips capped and read in memory, one expected CSV member) and `scripts/histdata_import.py`. Sealed like `dukascopy-xauusd`. | [built #128]; fetched and imported on Colab as `hd-xau-v2` (2026-11-28) |
 | Spread source | **Dukascopy XAUUSD M1** (spot; bid OHLC, spread = ask close − bid close), data source `dukascopy-xauusd`, schedule `XAUUSD_NY_1700`, by **owner decision 2026-11-28** (free, public data may be used; HistData is the bulk corpus, Dukascopy the spread source and gap fill). `DukascopyFetcher` fetches one day file at a time, with a pause, backoff and a gitignored cache (`data/historical/dukascopy/`); `scripts/dukascopy_import.py` checks the price scale on a reference day, then fetches and imports. Dukascopy had been rejected on its terms; that reading is kept as history. FirstRate GC (`firstrate-gc`) stays as a reference source. | [built #128]; used for the HistData time cross-check, no bulk fetch |
-| Sealed windows | Protocol v1 (#132) length rule, fixed 2026-11-28 before any data was read; [PROPOSED] until the protocol record lands (#132, ADR 0002): holdout `[2024-05-28, 2026-11-28)` (30 months), unread slice `[2023-11-28, 2024-05-28)` UTC; development data is 2008-01 → 2023-11. `require_unsealed` makes `export_dataset` and the `MarketRecorder` backfill refuse a real-source window ending after 2023-11-28 unless #132's `open_holdout` token is passed (and even then never the unread slice); the cost log never reads past it. An opened window must state its start, and the recorder checks each pass from its first bar, so recording the holdout needs a holdout-only dataset version: one that also holds development bars is refused at the unread slice and stays DEGRADED. A technique's lookback reading bars before a holdout `as_of` is a causal input, as a live feed would see; it is not an evaluation on the unread slice. TODO #131: the system backtest entry calls the same guard. | [built #128]; the backtest entry [planned #131] |
+| Sealed windows | Protocol v1 (#132) length rule, fixed 2026-11-28 before any data was read; [PROPOSED] until the protocol record lands (#132, ADR 0002): holdout `[2024-05-28, 2026-11-28)` (30 months), unread slice `[2023-11-28, 2024-05-28)` UTC; development data is 2008-01 → 2023-11. `require_unsealed` makes `export_dataset` and the `MarketRecorder` backfill refuse a real-source window ending after 2023-11-28 unless #132's `open_holdout` token is passed (and even then never the unread slice); the cost log never reads past it. An opened window must state its start, and the recorder checks each pass from its first bar, so recording the holdout needs a holdout-only dataset version: one that also holds development bars is refused at the unread slice and stays DEGRADED. A technique's lookback reading bars before a holdout `as_of` is a causal input, as a live feed would see; it is not an evaluation on the unread slice. `run_system_backtest` calls the same guard over its stepped window (#131). | [built #128, #131] |
 | Cost log | `era_costs`: per calendar year, median close spread and median spread/ATR_M15, reported beside `STRESSED_COST`. Information only; never changes the V2 bound. | [built #128] |
 | Viability (protocol §6) | `scripts/viability.py` (`app.validation.viability`): for each k in {1.0, 1.25, 1.5, 2.0} at H1, over every tradable M15 decision point of the era (default 2022-01-01 → 2023-11-28, refused past the seal), the tb.v2 label through the production `label_at` (d = k·ATR_M15) and the snapshot's ATR_M15 technique; FLAT/UP/DOWN shares, dual-touch and no-label rates, stressed cost/d median/p75/p90, overall, per year and per session (asia/london/ny). Pick: the smallest k with FLAT ≤ 60% and median cost/d ≤ 0.10, else non-viable. Bars are read once and served from memory; no snapshot is built. | [planned #132]; runs on Colab after the HistData import |
 | No-trade minutes | FirstRate omits minutes with no trade. A run of ≤ 15 open-session minutes between two trades is filled flat at the previous close, volume 0; a bar made only of such minutes is flagged `NO_TRADE`, not `GAP`, and is labelled normally. A run never spans a scheduled closure. A longer run is a real gap, and so is a run that holds a row validation dropped. The import report lists every filled run's length. | [planned #128]; limit [PROPOSED] |
@@ -174,7 +174,9 @@ The VM is given no broker, LLM or GitHub credentials. `--env` is never used, so 
    - expectancy after costs, PF, max DD and trade count;
    - open positions at fold end and refused trades, reported separately.
 
-   Two costs are measured, not assumed: M06's deal scan and the 30 s staleness rule after a DENY (#121). [planned #131]
+   Two costs are measured, not assumed: M06's deal scan and the 30 s staleness rule after a DENY (#121). [built #131; independent review done, see §11]
+
+   **A backtest is not a real-market result.** It is the system's behaviour on stored bars under the simplifications it lists, and never a profit claim.
 3. **Shadow/Demo on the real market.** These are the same metrics on forward data. The only renewable evidence. [blocked #17]
 
 The synthetic scenarios (`validation/scenarios.py`) are behaviour tests. They never count as edge.
@@ -327,3 +329,64 @@ All four were open before #127; each is now **[built]** in #127 (branch `feat/12
 - **After #129 (merged at `3b10ae3`, `m07.labels.tb.v2`):** EV is priced only from a forecast's class probabilities of the current `LABEL_VERSION`. The evaluation path applies the same rules as the live one (a card on another label is refused at load; a labelled model's forecast carries its class triple), and `EvaluationEvidence` feeds a transform model `transform_from_store`, as the recorder and the export do (train/serve parity). The tracer's ENTER fires under that EV with no threshold or fixture change, and every ENTER has a positive EV.
 - **What the fixture does not exercise:** H1 MACD (not in the cut library), M5 history beyond about 2.5 trading days, and on the negative control only about 4 hours of M5 around the daily break (run both with and without the session on that window).
 - **After #130:** the tracer runs once per adapter (`barrier_softmax`, `lightgbm_native`) on the same recorded and exported data and the same fold plan. The train window starts Thursday 14:00 UTC inside a rising leg and ends Monday 01:00, before the next turn (about 03:05); validation (the calibration slice) runs from 02:00 to 20:00 across that turn; the sealed holdout is unchanged. Why: the calibration slice needs more than one class (a one-class slice puts the temperature on its search edge, which the trainer refuses), trees need both legs in train, and a train window split evenly between two clean legs trips the single-feature leak canary (`LEAK_SKILL`). The softmax passes unchanged on this plan. The LightGBM config is tiny (4 leaves, 20 rows per leaf, 5 seeds). Both chains reach a calibrated ENTER with positive EV. Measured locally (Windows): the tracer file takes about 18 s.
+
+## 11. System backtest (#131)
+
+**Status:** [built #131]. A risk path: it runs `DecisionLoop`, M06 and the `FakeBroker`. Its independent review ran at 3f9f491; the major it found (no seal) was fixed in 4fb958d, and the delta reviews through a38c4c1 found no blocker or major. An unbound dataset version is unsealed here, as in the recorder: every sealed historical import binds its version (`import_history`), but `CandleStore.save` itself does not check the binding (#169). Module: `app/validation/system_backtest.py`; regime rule: `app/validation/regimes.py`; tests: `tests/integration/test_system_backtest.py`, `tests/unit/validation/test_regimes.py`.
+
+**A backtest is not a real-market result.** Its numbers describe the system on stored bars under the listed simplifications. Only Shadow/Demo on the real market (#17) can confirm them, and none of them is a profit claim.
+
+**Interface.** `run_system_backtest(candles, model=, strategies=, spec=BacktestSpec(...), code_sha=, protocol_hash=None, regimes=protocol_v1_draft, policy=DEFAULT_POLICY) -> SystemBacktestResult`.
+- **Model.** Only an `EvaluationPredictor` is accepted, and a window that starts at or before the card's training cutoff is refused. A `LoadedPredictor` or a raw predictor is refused too.
+- **Evidence seam.** `DecisionLoop` still refuses `EvaluationEvidence`. Its one override point is `_gather_evidence(now, snapshot)`, which the backtest's private `_EvaluationLoop` uses.
+- **Run setup.** Each run gets its own in-memory database and `FakeBroker`. M06 is started in DEMO, and the strategies get DEMO approvals inside that database only. The real registry is never read or written, and no Manual Position exists.
+
+**One step per driving bar**, at the bar's `available_at`:
+1. Set the quote: bid = close, ask = close + spread.
+2. Journal any due control command.
+3. M06 ticks.
+4. The loop decides.
+5. M06 ticks again.
+
+**M06 is used as it is.** No risk rule, threshold or exit was changed. Tests pin the Profit Target, the drawdown lock and the Emergency Stop through the harness; basket trailing and the AI exit (the CLOSE_ALL latch) are wired through the same engine but not yet tested here (#172).
+
+**Costs (`BacktestCost`).**
+- **Fills.** A fill is the bar close, worse by the spread on the ask side and by the slippage on every fill. Each deal pays commission.
+- **`STRESSED` (the default).** Its values are read from `app.core.bet.STRESSED_COST`. A narrower bar spread never makes it cheaper: the spread is the larger of the bar's and the stressed one.
+- **`modelled(unit)`.** It uses the bar's spread with a cost the caller supplies. Its values are TBD until Demo.
+- **Ratio-adjusted series.** For a series like FirstRate GC (#128), `PriceScale` f(t) charges the fixed-dollar cost as cost × f(t).
+
+**NO_TRADE bars (#128)** bring no quote. The last quote goes stale, so M05 decides nothing on such a bar and M06 refuses entries on it. Exits still run, at the unchanged price, so a NO_TRADE bar never triggers an entry or an exit by itself.
+
+**Point in time.**
+- Every bar read by the loop, the model and the experience log goes through a guard that fails the run with `LookAhead`. The setup read of the history window is filtered by open time and `known_at` instead.
+- Regime tags see only trading days that have ended.
+- Bars after the window do not change the output.
+
+**Outputs.**
+- The trade list, with the close reason and the regime tags at entry.
+- Open positions at the end and M06's refusals, each reported separately.
+- The daily P&L series on session days, zero days included, as the DSR/PBO input.
+- Equity, max drawdown in USD and in %, and exposure.
+- The summary: expectancy, PF, win rate, the trade-based DD and close-reason counts. `expectancy_ci(estimator)` is the CI hook: it receives the trade nets grouped by trading day.
+- Per-regime buckets with `n` and trading days. A bucket under the floor (300 trades and 60 days, per the protocol draft) is `NOT_COVERED`: it has no verdict and is never listed as evidence.
+- M05 decision counts, the steps on which the loop decided nothing, and the no-trade and seeded random-entry baselines (same exits, the model run's basket rate per flat step).
+- `output_hash` over all of the above. The manifest records the code SHA, the card pin and weights hash, the dataset version, the cost mode and components, the protocol hash and the spec. The protocol hash is the caller's, and for a run with `opening=` it is the opening's: a different one is refused, so a holdout run always chains to the protocol that opened it.
+- `validation_run()` produces the evidence record.
+
+**Regime rule.** `protocol_v1_draft` implements protocol v1 §7: volatility and trend from trailing daily bars, NY session and era. The protocol is still a draft, so the classifier is pluggable. A dimension with less than 252 (+20) days of history is `unknown`. Stress windows and news are not bucketed: the draft gives no fixed boundaries, and there is no point-in-time calendar source (#41).
+
+**Simplifications (listed in every result).**
+- Fills happen at bar closes, so M06 checks the target, trailing and drawdown once per bar.
+- The Emergency SL is not exercised: M06 never sets `OpenRequest.emergency_sl`, and the fake broker has no stops.
+- M05's EV prices slippage at `bet.SLIPPAGE` (0.05), while stressed fills pay 0.10. Under a price scale, EV's commission uses the factor at the window start.
+- Under a price scale, the USD results and M06's dollar thresholds (Profit Target, `max_spread`, trailing, drawdown) are in the series' adjusted units, not real dollars.
+- There is no swap, margin call, partial fill, requote or extra latency.
+- There is no news evidence.
+
+**Measured (#121), on this machine.**
+- **DENY staleness.** After a DENY, the next bar's first M06 tick reports positions again, so the 30 s staleness rule does not stall a bar-driven clock. A test pins this: every bar gets a decision.
+- **Deal scan.** The per-tick cost of `deals_since(None)` is reported in `timings`. It is not hashed.
+- **Speed.** On the tracer's real shape (`test_the_system_backtest_runs_the_tracer_model_on_the_session`: M5 driving, M15/H1 context, `XAUUSD_NY_1700`, the M04-transform model, `trend_following`, the full technique library), the backtest ran 190 steps across the daily break in about 7 s, or about 28 steps/s. That works out to roughly 1 h per year of M5 per run on this laptop, before Colab. On that run the loop decided on every step, and the break never stalled it. The M15 fixtures without context run at about 100 steps/s.
+- **Cross-process determinism.** Three processes with different `PYTHONHASHSEED` values gave the same `output_hash`, random baseline included.
+- **Random baseline.** It reports closed trades, positions still open at the end, and the equity change, so an open loser is never hidden. On the tracer run it closed 0 trades, held 1 position open at the end, and had an equity change of -15.30.

@@ -125,9 +125,9 @@ def require_unsealed(
     not read the unread slice, which v1 never opens. Without an opening, a window with no
     `start` is taken to start at the beginning.
 
-    Callers: `export_dataset`, `MarketRecorder` (its window ends at its clock) and the
-    statistics (`era_costs` takes `sealed_from`). TODO(#131): `run_system_backtest` calls
-    this with its spec's start and end when #131 merges onto this branch. TODO(#132):
+    Callers: `export_dataset`, `MarketRecorder` (its window ends at its clock), the
+    viability run, `run_system_backtest` (its stepped window) and the statistics
+    (`era_costs` takes `sealed_from`). TODO(#132):
     verify `opening` against `RunLog.holdout_consumed` once the run log lands; until then
     any token with these fields is accepted, so only a real `open_holdout` may make one."""
     sealed = SEALED_FROM.get(data_source) if data_source is not None else None
