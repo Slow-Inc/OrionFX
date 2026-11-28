@@ -42,7 +42,7 @@ Copy these from OrionFX and adapt the repo-specific parts. Each file's header co
 | Path | What | Adapt |
 |---|---|---|
 | `.github/actions/opencode-run/` | The shared action: pinned CLI install, then OIDC sign-in and run in one step (the key never reaches `GITHUB_ENV`), a deny-by-default tool policy and the liveness watchdog. The model is set once, in its `model` input default. | The model id, if the Go plan enables a different one |
-| `.github/opencode/` | `app-token.sh` and `with-app-token.sh` (mint, mask, run, revoke the App token), and `post.py` (posts the review and computes the `Verdict:` line) | Nothing |
+| `.github/opencode/` | `app-token.sh` and `with-app-token.sh` (mint, mask, run, revoke the App token), and `post.py` (posts the review and computes the `Verdict:` line) | `post.py`: the triage label sets (`COMPONENTS`, `ROLES`) and the path patterns that pick the review skills (`SECURITY_PATHS`, `CODE_PATHS`) are OrionFX's |
 | `.github/workflows/opencode-*.yml` | review, ask (`/oc`), audit, triage, dispatch. The job `GITHUB_TOKEN` is read-only except `pull-requests: write` on review, used only for the unavailable notice; all other posting uses the App token. | The repo ID in the header comments, the audit schedule |
 | `.opencode/skills/`, `.opencode/README.md` | The review skills and where each came from | Repo-specific skills. Check the licence of any third-party skill, and never copy Claude Code's bundled skills verbatim |
 | `tests/unit/ci/test_opencode_scripts.py` | Tests of the watchdog, the poster and the budgets | Paths |
@@ -53,8 +53,8 @@ Then add the OpenCode block to `CLAUDE.md` → Enforcement and the `workflow.md`
 
 | What | How | When |
 |---|---|---|
-| PR review | Open the setup PR itself. Then check `gh pr checks <n> --watch` and `gh api repos/<o>/<r>/pulls/<n>/reviews`. The author must be `opencode-agent[bot]`, the `commit_id` must be the head SHA, and the summary must end with the `Skipped:` list and `Verdict: <n> blocker, <n> major`. | Before merge |
-| No secret leaks | The job log shows no key. Search it for `sk_`: no client ID should appear, since it comes from a variable. | Before merge |
+| PR review | Open the setup PR itself. Then check `gh pr checks <n> --watch` and `gh api repos/<o>/<r>/pulls/<n>/reviews`. The author must be `opencode-agent[bot]`, the `commit_id` must be the head SHA, and the summary must include the `Skipped:` list and end with `Verdict: <n> blocker, <n> major`. | Before merge |
+| No secret leaks | The job log shows the OIDC token, the Console key and the App installation token only as `***`: each is registered with `::add-mask::` before use. | Before merge |
 | `/oc`, audit, triage, dispatch | These run only from the default branch. After merge: comment `/oc what does <file> do?`, open a test issue, and run the audit with `workflow_dispatch`. | After merge |
 | Budgets | Read each run's job-summary line (duration, longest silence) and tune per `workflow.md` → Run budgets. | First runs |
 | Cost | Console → Go: usage per run. The job summary also logs each attempt's token usage. | First week |
