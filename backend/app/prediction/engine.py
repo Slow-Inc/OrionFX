@@ -33,6 +33,7 @@ gets those three scores on the forecast as class probabilities (#129), which M05
 EV from; three scores that do not sum to 1 are refused, never renormalised.
 """
 
+import inspect
 import types
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -132,7 +133,12 @@ def load_model(
                                              at=now)  # fmt: skip
     except UntrustedArtifact as exc:
         raise Refused(str(exc)) from None
-    built = code.build() if adapter is None else _build(code, *adapter, module)
+    if adapter is not None:
+        built = _build(code, *adapter, module)
+    elif inspect.signature(code.build).parameters:  # a reviewed adapter: build(card, weights)
+        raise Refused(f"{module} builds from a card and weights: pass its card and weights")
+    else:
+        built = code.build()
     manifest = registry.get("model", model_id, version)
     if manifest is None or (built.card.model_id, built.card.model_version) != (model_id, version):
         raise Refused(f"{module} built a card for another model")

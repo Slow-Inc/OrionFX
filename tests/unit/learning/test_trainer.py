@@ -4,6 +4,7 @@ records how it was made, and leak checks before anything fits."""
 
 import ast
 import json
+import math
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -229,3 +230,20 @@ def test_the_validation_metrics_are_weighted_as_the_temperature_was_fitted() -> 
     w = uniqueness(cal.start, cal.end)
     report = fold_report(model.predict_proba(cal.x), cal.y, model.train_prior, w)
     assert float(model.validation[BRIER]) == pytest.approx(report.brier, abs=1e-6)
+
+
+def test_a_perfect_climatology_gives_no_skill_rather_than_a_crash() -> None:
+    """Every label one class and a prior that says so: Brier(baseline) is 0."""
+    y = np.zeros(4, dtype=np.int64)
+    p = np.tile([1.0, 0.0, 0.0], (4, 1))
+    report = fold_report(p, y, np.array([1.0, 0.0, 0.0]))
+    assert report.baseline_brier == 0 and math.isnan(report.brier_skill)
+
+
+def test_the_boosters_are_fitted_with_the_uniqueness_weights(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Uniform weights instead of uniqueness give other boosters: the weights reach LightGBM."""
+    monkeypatch.setattr(trainer, "uniqueness", lambda start, end: np.ones(len(start)))
+    flat = train(training_rows.rows(), TINY, dataset_ref=D_REF, code_commit="test")
+    assert flat.weights != _trained().weights

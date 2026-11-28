@@ -50,9 +50,14 @@ def log_loss(p: Probs, y: Labels, w: Weights = None) -> float:
     return float(np.average(-np.log(picked), weights=_w(y, w)))
 
 
+def _skill(b: float, base: float) -> float:
+    """1 - Brier(p) / Brier(climatology); NaN when the climatology is already perfect."""
+    return float("nan") if base == 0 else 1.0 - b / base
+
+
 def brier_skill(p: Probs, y: Labels, prior: Probs, w: Weights = None) -> float:
     """1 - Brier(p) / Brier(climatology); `prior` from the training fold."""
-    return 1.0 - brier(p, y, w) / brier(np.tile(prior, (len(y), 1)), y, w)
+    return _skill(brier(p, y, w), brier(np.tile(prior, (len(y), 1)), y, w))
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,7 +110,7 @@ def fold_report(
     b, base = brier(p, y, w), brier(np.tile(train_prior, (len(y), 1)), y, w)
     return FoldReport(
         n=len(y), n_eff=float(_w(y, w).sum()), brier=b, baseline_brier=base,
-        brier_skill=1 - b / base, log_loss=log_loss(p, y, w), ece=ece(p, y),
+        brier_skill=_skill(b, base), log_loss=log_loss(p, y, w), ece=ece(p, y),
         reliability=reliability(p, y),
     )  # fmt: skip
 

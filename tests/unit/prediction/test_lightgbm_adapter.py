@@ -212,3 +212,21 @@ def test_the_live_load_refuses_a_card_with_no_training_cutoff(conn: sqlite3.Conn
     reg, loader = _registered(conn, approve=True)
     with pytest.raises(Refused, match="cutoff"):
         _live(reg, loader, card=_card(training_cutoff=None))
+
+
+def test_the_live_load_names_a_missing_card_or_a_card_of_another_model(
+    conn: sqlite3.Connection,
+) -> None:
+    reg, loader = _registered(conn, approve=True)
+    with pytest.raises(Refused, match="its own card"):
+        _live(reg, loader, weights=None)
+    with pytest.raises(Refused, match="its own card"):
+        _live(reg, loader, version="2")
+
+
+def test_an_adapter_module_loaded_without_its_card_is_refused_not_a_type_error(
+    conn: sqlite3.Connection,
+) -> None:
+    reg, loader = _registered(conn, approve=True)
+    with pytest.raises(Refused, match="card"):
+        _live(reg, loader, card=None, weights=None)
