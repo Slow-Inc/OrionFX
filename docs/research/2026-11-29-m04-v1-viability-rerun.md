@@ -9,7 +9,7 @@
 
 | Item | Value |
 |---|---|
-| Code | main `273db3b`. #128's sources, seal and viability are reviewed and merged (#170); the archive held `backend`, `scripts`, `migrations`, `pyproject.toml` and `uv.lock`. |
+| Code | main `273db3b`. #128's sources, seal and viability are reviewed and merged (#170); the code went up as a manual archive of `backend`, `scripts`, `pyproject.toml` and `uv.lock`, plus `migrations` in a second upload. It was not the reviewed #134 bundle (that one holds only `backend/app`, `pyproject.toml` and `uv.lock`), so #134's scan and binding guarantees did not apply to this run. |
 | Where | Colab CPU high-mem, session `viab`, stopped after the run. No credentials were on the VM. The balance stayed 136.05 CU. |
 | Data | HistData XAUUSD M1 refetched for 2021–2023 (2021 is warm-up only), imported as `hd-xau-v2`. The import report: M5 rows 203,413, in closed slots 492, unexpected gaps 12,359, `fits=False`. |
 | Rule (unchanged) | Era 2022-01-01 → 2023-11-28, horizon H1, k ∈ {1.0, 1.25, 1.5, 2.0}. V1: FLAT share ≤ 60%. V2: median stressed cost/d ≤ 0.10 at `STRESSED_COST` (1.07 per oz). Pick the smallest k that passes both. |
