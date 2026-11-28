@@ -146,7 +146,7 @@ def _card(version: str, **over: Any) -> ModelCard:
         "validation": {"brier": D("0.60")}, "evidence_refs": ["x02:run:wf"],
         "label_version": LABEL_VERSION, "training_cutoff": T0 - 30 * DAY,
         "weights_hash": sha256_ref(weights),
-        "training": TrainingRecord(dataset_ref="gc@1", config_hash=CONFIG, seeds=[1],
+        "training": TrainingRecord(dataset_ref="gc@1", fold=0, config_hash=CONFIG, seeds=[1],
                                    libraries={"lightgbm": "4.7.0"}, code_commit="abc1234"),
     }  # fmt: skip
     base.update(over)

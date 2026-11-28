@@ -11,6 +11,8 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+from functools import partial
+from pathlib import Path
 
 import pytest
 from tests.support.backtest import (
@@ -347,3 +349,147 @@ def test_regime_tags_see_only_days_that_had_ended(conn: sqlite3.Connection) -> N
                             spec=_spec(bars, 12), code_sha="t", regimes=spy)  # fmt: skip
     assert r.trades and seen and all(k <= t for t, known in seen for k in known)
     assert any(known for _, known in seen)  # the day before the window had ended
+
+
+def test_a_sealed_source_is_refused_without_an_opening(conn: sqlite3.Connection) -> None:
+    """The fixture lies in protocol v1's sealed holdout: a version bound to a real source
+    is refused there unless the holdout was opened (#128), as the export and recorder are."""
+    from tests.support.seal import Opened
+
+    from app.market_data.sources import Sealed, SourceRegistry
+
+    bars = generate(Scenario.STRONG_TREND, start=T0, bars=A + 8)
+    SourceRegistry(conn).register("bt-v1", "dukascopy-xauusd")
+    with pytest.raises(Sealed):
+        _run(conn, bars, 4)
+    candles = CandleStore(conn, dataset_version="bt-v1")  # the bars are stored already
+    model = constant_model(conn, favour=Direction.UP, cutoff=T0)
+    result = run_system_backtest(candles, model=model, strategies=[Always(Direction.UP)],
+                                 spec=_spec(bars, 4), code_sha="test",
+                                 opening=Opened())  # fmt: skip
+    assert result.steps == 4
+
+
+def test_the_evaluation_loop_refuses_a_file_database(tmp_path: Path) -> None:
+    """The loop that accepts an evaluation model never runs on a file database, so it can
+    never act on a live account's journal."""
+    from app.storage.db import connect, migrate
+    from app.validation.system_backtest import _EvaluationLoop
+
+    conn = connect(tmp_path / "live.db")
+    migrate(conn)
+    try:
+        with pytest.raises(Refused, match="in-memory"):
+            _EvaluationLoop(conn, model=lambda _now, _snap: None)  # type: ignore[arg-type]
+    finally:
+        conn.close()
+
+
+def test_a_cost_with_a_negative_component_is_refused() -> None:
+    """A cost never helps a trade: a negative spread, slippage or commission is refused."""
+    from app.core.bet import UnitCost
+    from app.validation.system_backtest import BacktestCost, CostMode
+
+    for bad in ({"spread": D(-1)}, {"slippage": D(-1)}, {"commission": D(-1)}):
+        unit = UnitCost(**{"spread": D("0.8"), "slippage": D("0.1"), "commission": D("0.07"),
+                           **bad})  # fmt: skip
+        with pytest.raises(ValueError, match="negative"):
+            BacktestCost(CostMode.STRESSED, unit)
+
+
+def test_an_opened_holdout_is_stepped_from_its_start_with_lookback_in_the_unread_slice(
+    conn: sqlite3.Connection,
+) -> None:
+    """The seal checks the first stepped bar (protocol v1 §3): a window starting at the
+    holdout runs although its warm-up bars lie in the unread slice; one starting a bar
+    earlier, inside the slice, is refused even with an opening."""
+    from tests.support.seal import Opened
+
+    from app.market_data.sources import HOLDOUT, Sealed, SourceRegistry
+
+    step = timedelta(minutes=15)
+    model = constant_model(conn, favour=Direction.UP, cutoff=HOLDOUT[0] - (A + 2) * step)
+    for version, first in (("at-holdout", HOLDOUT[0]), ("in-slice", HOLDOUT[0] - step)):
+        bars = generate(Scenario.STRONG_TREND, start=first - A * step, bars=A + 8)
+        candles = store(conn, bars, version)
+        SourceRegistry(conn).register(version, "dukascopy-xauusd")
+        run = partial(run_system_backtest, candles, model=model,
+                      strategies=[Always(Direction.UP)], spec=_spec(bars, 4), code_sha="test",
+                      opening=Opened())  # fmt: skip
+        if version == "in-slice":
+            with pytest.raises(Sealed, match="unread slice"):
+                run()
+        else:
+            assert run().steps == 4
+
+
+def test_a_window_ending_at_the_holdout_end_runs_with_an_opening(conn: sqlite3.Connection) -> None:
+    """The seal checks the stepped window [start, end), as the export does: the last bar's
+    availability just after the holdout end is not a read past it."""
+    from tests.support.seal import Opened
+
+    from app.market_data.sources import HOLDOUT, SourceRegistry
+
+    step = timedelta(minutes=15)
+    bars = generate(Scenario.STRONG_TREND, start=HOLDOUT[1] - (A + 4) * step, bars=A + 4)
+    candles = store(conn, bars, "to-end")
+    SourceRegistry(conn).register("to-end", "dukascopy-xauusd")
+    model = constant_model(conn, favour=Direction.UP, cutoff=bars[0].open_time)
+    spec = _spec(bars, 4)
+    assert spec.end == HOLDOUT[1]
+    result = run_system_backtest(candles, model=model, strategies=[Always(Direction.UP)],
+                                 spec=spec, code_sha="test", opening=Opened())  # fmt: skip
+    assert result.steps == 4
+
+
+def test_the_session_is_the_bound_sources_schedule(conn: sqlite3.Connection) -> None:
+    """One schedule for the model's transforms, the loop and the regime buckets (#127
+    parity): a bound version reads on its source's schedule, and another is refused."""
+    from app.market_data.session import CME_GLOBEX_GC, XAUUSD_NY_1700
+    from app.market_data.sources import SourceRegistry
+
+    bars = generate(Scenario.STRONG_TREND, start=T0, bars=A + 8)
+    candles = store(conn, bars, "bound")
+    SourceRegistry(conn).register("bound", "dukascopy")
+    model = constant_model(conn, favour=Direction.UP, cutoff=T0)
+    run = partial(run_system_backtest, candles, model=model, strategies=[Always(Direction.UP)],
+                  code_sha="test")  # fmt: skip
+    assert run(spec=_spec(bars, 4)).manifest.spec.session == XAUUSD_NY_1700
+    with pytest.raises(ValueError, match="validated against"):
+        run(spec=_spec(bars, 4, session=CME_GLOBEX_GC))
+
+
+def test_an_opened_holdout_run_is_bound_to_the_opening_protocol(conn: sqlite3.Connection) -> None:
+    """A run that consumes the holdout records the protocol that opened it (ADR 0001, claim
+    protocol): the hash defaults from the opening, and a different one is refused."""
+    from tests.support.seal import Opened
+
+    from app.market_data.sources import HOLDOUT
+
+    step = timedelta(minutes=15)
+    bars = generate(Scenario.STRONG_TREND, start=HOLDOUT[0] + 30 * step, bars=A + 8)
+    candles = store(conn, bars, "opened")
+    from app.market_data.sources import SourceRegistry
+
+    SourceRegistry(conn).register("opened", "dukascopy-xauusd")
+    model = constant_model(conn, favour=Direction.UP, cutoff=bars[0].open_time)
+    run = partial(run_system_backtest, candles, model=model, strategies=[Always(Direction.UP)],
+                  spec=_spec(bars, 4), code_sha="test", opening=Opened())  # fmt: skip
+    assert run().manifest.protocol_hash == Opened().protocol_hash
+    with pytest.raises(Refused, match="protocol"):
+        run(protocol_hash="sha256:" + "1" * 64)
+
+
+def test_a_card_with_no_training_cutoff_is_refused(conn: sqlite3.Connection) -> None:
+    """Without a cutoff no window can be shown to be out of sample."""
+    from tests.support.backtest import constant_model as build
+
+    bars = generate(Scenario.STRONG_TREND, start=T0, bars=A + 8)
+    model = build(conn, favour=Direction.UP, cutoff=T0)
+    card = model.predictor.card.model_copy(update={"training_cutoff": None})
+    stub = type("Stub", (), {"card": card})()
+    unsafe = model.__class__.__new__(model.__class__)
+    object.__setattr__(unsafe, "predictor", stub)
+    with pytest.raises(Refused, match="cutoff"):
+        run_system_backtest(store(conn, bars), model=unsafe, strategies=[Always(Direction.UP)],
+                            spec=_spec(bars, 4), code_sha="test")  # fmt: skip

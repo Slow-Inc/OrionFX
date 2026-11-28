@@ -33,6 +33,7 @@ gets those three scores on the forecast as class probabilities (#129), which M05
 EV from; three scores that do not sum to 1 are refused, never renormalised.
 """
 
+import inspect
 import types
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -123,6 +124,8 @@ def load_model(
         if card is None or weights is None or card.ref != subject_ref(model_id, version):
             raise Refused(f"{model_id}@{version}: an adapter model loads with its own card"
                           " and its weights")  # fmt: skip
+        if card.training_cutoff is None:  # as `load_for_evaluation`: in-sample is unprovable
+            raise Refused(f"{card.ref} states no training cutoff")
         _check_registered(registry, card)
         adapter = (card, weights)
     try:
@@ -130,7 +133,13 @@ def load_model(
                                              at=now)  # fmt: skip
     except UntrustedArtifact as exc:
         raise Refused(str(exc)) from None
-    built = code.build() if adapter is None else _build(code, *adapter, module)
+    if adapter is not None:
+        built = _build(code, *adapter, module)
+    elif any(p.default is p.empty for p in inspect.signature(code.build).parameters.values()):
+        # a reviewed adapter: build(card, weights)
+        raise Refused(f"{module} builds from a card and weights: pass its card and weights")
+    else:
+        built = code.build()
     manifest = registry.get("model", model_id, version)
     if manifest is None or (built.card.model_id, built.card.model_version) != (model_id, version):
         raise Refused(f"{module} built a card for another model")
@@ -156,6 +165,11 @@ class EvaluationPredictor:
     def __post_init__(self) -> None:
         if self._gate is not _GATE:
             raise Refused("evaluation predictors are loaded through load_for_evaluation")
+
+
+class EvaluationOnly:
+    """A marker for anything that carries an evaluation-loaded model (replay's
+    `EvaluationEvidence`): live paths refuse it without importing the replay harness."""
 
 
 def load_for_evaluation(

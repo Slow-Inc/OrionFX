@@ -50,9 +50,9 @@ def log_loss(p: Probs, y: Labels, w: Weights = None) -> float:
     return float(np.average(-np.log(picked), weights=_w(y, w)))
 
 
-def brier_skill(p: Probs, y: Labels, prior: Probs, w: Weights = None) -> float:
-    """1 - Brier(p) / Brier(climatology); `prior` from the training fold."""
-    return 1.0 - brier(p, y, w) / brier(np.tile(prior, (len(y), 1)), y, w)
+def _skill(b: float, base: float) -> float:
+    """1 - Brier(p) / Brier(climatology); NaN when the climatology is already perfect."""
+    return float("nan") if base == 0 else 1.0 - b / base
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,11 +101,13 @@ class FoldReport:
 def fold_report(
     p: Probs, y: Labels, train_prior: Probs, w: Weights = None, *, ece: EceEstimator = binned_ece
 ) -> FoldReport:
-    """One fold's metrics against the training fold's climatology."""
+    """One fold's metrics against the training fold's climatology. `w` weights the Brier
+    scores, the log loss and `n_eff`; `ece` and `reliability` are unweighted counts of
+    rows per bin."""
     b, base = brier(p, y, w), brier(np.tile(train_prior, (len(y), 1)), y, w)
     return FoldReport(
         n=len(y), n_eff=float(_w(y, w).sum()), brier=b, baseline_brier=base,
-        brier_skill=1 - b / base, log_loss=log_loss(p, y, w), ece=ece(p, y),
+        brier_skill=_skill(b, base), log_loss=log_loss(p, y, w), ece=ece(p, y),
         reliability=reliability(p, y),
     )  # fmt: skip
 

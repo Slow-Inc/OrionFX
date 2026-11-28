@@ -146,12 +146,26 @@ def _epoch(iso: str) -> float:
     return datetime.fromisoformat(iso).timestamp()
 
 
-def examples(rows: list[dict[str, Any]], config: LightGBMConfig, split: str) -> Examples:
-    """The `split` rows with every feature and a barrier label; refuses rows of another
-    feature schema or label version."""
+def _in_part(row: dict[str, Any], part: str, fold: int) -> bool:
+    """Walk-forward export rows (#128): `train` is the fold's train window, `validation`
+    its test window (the calibration slice), `holdout` the sealed holdout. A purged
+    development row is in no fold, so no part reads it."""
+    if part == "holdout":
+        return bool(row["split"] == "holdout")
+    if part not in ("train", "validation"):
+        raise ValueError(f"no part {part!r}: train, validation or holdout")
+    role = "train" if part == "train" else "test"
+    return bool(row["split"] == "development" and fold in row["folds"][role])
+
+
+def examples(
+    rows: list[dict[str, Any]], config: LightGBMConfig, part: str, *, fold: int = 0
+) -> Examples:
+    """The rows of `part` (see `_in_part`) with every feature and a barrier label; refuses
+    rows of another feature schema or label version."""
     xs, ys, starts, ends = [], [], [], []
     for r in rows:
-        if r["split"] != split:
+        if not _in_part(r, part, fold):
             continue
         if r["feature_schema"] != TRANSFORM_SCHEMA:
             raise ValueError(f"rows are {r['feature_schema']}, not {TRANSFORM_SCHEMA}")
@@ -281,11 +295,14 @@ def train(
     rows: list[dict[str, Any]],
     config: LightGBMConfig,
     *,
+    fold: int = 0,
     dataset_ref: str,
     code_commit: str,
 ) -> TrainedModel:
-    """Fit on `train`, early-stop on its purged tail, calibrate on `validation`."""
-    tr, cal = examples(rows, config, "train"), examples(rows, config, "validation")
+    """Fit on the fold's train window, early-stop on its purged tail, calibrate on the
+    fold's test window."""
+    tr = examples(rows, config, "train", fold=fold)
+    cal = examples(rows, config, "validation", fold=fold)
     if not len(tr) or not len(cal):
         raise ValueError("training needs labelled train and validation rows")
     _check_leaks(tr, config)
@@ -305,11 +322,16 @@ def train(
     cal_probs = adapter.seed_probs(boosters, cal.x)
     temperature = _fit_temperature(cal_probs, cal.y, w_cal)
     prior = class_prior(tr.y)
-    report = fold_report(adapter.calibrate(cal_probs, temperature), cal.y, prior)
+    # Weighted as the temperature was fitted. In-sample for that one parameter: the slice
+    # that fitted T also scores it, so this is the fit's quality, not an out-of-sample claim.
+    report = fold_report(adapter.calibrate(cal_probs, temperature), cal.y, prior, w_cal)
+    # The labels the model read: the rows `examples` kept (in the fold, labelled, every
+    # feature set). A skipped row's label was never seen, so it cannot move the cutoff.
     cutoff = max(datetime.fromisoformat(r["barrier_labels"][config.label]["available_at"])
-                 for r in rows if r["split"] in ("train", "validation")
-                 and r["barrier_labels"].get(config.label) is not None)  # fmt: skip
-    record = TrainingRecord(dataset_ref=dataset_ref, config_hash=adapter.config_hash(
+                 for r in rows if (_in_part(r, "train", fold) or _in_part(r, "validation", fold))
+                 and r["barrier_labels"].get(config.label) is not None
+                 and None not in (r["features"].get(k) for k in config.features))  # fmt: skip
+    record = TrainingRecord(dataset_ref=dataset_ref, fold=fold, config_hash=adapter.config_hash(
         config.as_json), seeds=config.seeds, libraries={"lightgbm": lgb.__version__,
         "numpy": np.__version__}, code_commit=code_commit)  # fmt: skip
     bundle = {
@@ -321,7 +343,7 @@ def train(
         "boosters": [{"seed": s, "sha256": sha256_ref(t.encode()), "model": t}
                      for s, t in zip(config.seeds, texts, strict=True)],
     }  # fmt: skip
-    both = np.concatenate([tr.x, cal.x])
+    both = np.concatenate([fit.x, stop.x, cal.x])  # the rows fitted, early-stopped, calibrated
     return TrainedModel(
         config=config,
         weights=canonical_json(bundle),

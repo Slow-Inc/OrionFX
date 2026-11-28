@@ -4,7 +4,8 @@ records how it was made, and leak checks before anything fits."""
 
 import ast
 import json
-from datetime import datetime
+import math
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from app.learning import trainer
 from app.learning.evaluation import class_prior, fold_report, mda
 from app.learning.trainer import LeakSuspected, TrainedModel, examples, train, uniqueness
 from app.prediction.adapters import lightgbm_native
+from app.prediction.card import BRIER
 from app.prediction.transforms import TRANSFORM_SCHEMA
 
 D_REF = training_rows.DATASET_REF
@@ -79,7 +81,7 @@ def test_a_model_that_is_confidently_wrong_on_the_calibration_slice_is_refused()
 def test_the_training_cutoff_is_the_latest_label_read_in_train_or_validation() -> None:
     rows = training_rows.rows()
     known = [datetime.fromisoformat(r["barrier_labels"]["H1x1"]["available_at"]) for r in rows
-             if r["split"] in ("train", "validation")]  # fmt: skip
+             if training_rows.part(r) in ("train", "validation")]  # fmt: skip
     assert _trained().training_cutoff == max(known)
 
 
@@ -92,7 +94,7 @@ def test_nothing_after_the_validation_split_is_read() -> None:
     """Trailing only: rewriting every holdout row (labels and features) changes nothing."""
     rows = training_rows.rows()
     for r in rows:
-        if r["split"] == "holdout":
+        if training_rows.part(r) == "holdout":
             r["features"] = {k: "9.0" for k in FEATURES}
             r["barrier_labels"]["H1x1"]["outcome"] = "UP"
     model = train(rows, TINY, dataset_ref=D_REF, code_commit="test")
@@ -182,3 +184,93 @@ def test_no_pickle_anywhere_in_training_or_loading() -> None:
                   for k in n.keywords if k.arg}  # fmt: skip
         assert not imported & banned_modules, module.__name__
         assert not names & banned_names, module.__name__
+
+
+def test_only_the_chosen_folds_rows_are_read() -> None:
+    """Walk-forward export (#128): a row trains or calibrates only in the folds it lists.
+    Rows of another fold, and development rows in no fold (purged), change nothing."""
+    rows = training_rows.rows()
+    noise = [{**r, "folds": {"train": [1], "test": [1]},
+              "features": {k: "9.0" for k in FEATURES}} for r in rows[:500]]  # fmt: skip
+    model = train([*rows, *noise], TINY, dataset_ref=D_REF, code_commit="test")
+    assert model.weights == _trained().weights
+    with pytest.raises(ValueError, match="train and validation rows"):
+        train(rows, TINY, fold=1, dataset_ref=D_REF, code_commit="test")
+
+
+def test_the_card_records_the_fold_it_was_trained_on() -> None:
+    assert _trained().card(model_id="m", model_version="1", evidence_refs=["e"]).training.fold == 0
+    moved = [{**r, "folds": {k: [1] if v else [] for k, v in r["folds"].items()}}
+             for r in training_rows.rows()]  # fmt: skip
+    model = train(moved, TINY, fold=1, dataset_ref=D_REF, code_commit="test")
+    assert model.card(model_id="m", model_version="1", evidence_refs=["e"]).training.fold == 1
+
+
+def test_a_model_that_is_right_but_far_too_timid_is_refused_too() -> None:
+    """The other edge: near-uniform outputs on a slice they rank perfectly want T -> 0."""
+    timid = np.tile([0.34, 0.33, 0.33], (1, 50, 1))
+    with pytest.raises(ValueError, match="search edge"):
+        trainer._fit_temperature(timid, np.zeros(50, dtype=np.int64), np.ones(50))
+
+
+def test_purged_development_rows_are_never_read() -> None:
+    """A development row in no fold (purged or embargoed by the export) changes nothing."""
+    rows = training_rows.rows()
+    purged = [{**r, "folds": {"train": [], "test": []}, "features": {k: "9.0" for k in FEATURES},
+               "barrier_labels": {"H1x1": {**r["barrier_labels"]["H1x1"], "outcome": "UP"}}}
+              for r in rows[:500]]  # fmt: skip
+    model = train([*rows, *purged], TINY, dataset_ref=D_REF, code_commit="test")
+    assert model.weights == _trained().weights
+
+
+def test_the_validation_metrics_are_weighted_as_the_temperature_was_fitted() -> None:
+    """One weighting for the fit and the stated metrics: uniqueness, as `n_eff` says."""
+    model = _trained()
+    cal = examples(training_rows.rows(), TINY, "validation")
+    w = uniqueness(cal.start, cal.end)
+    report = fold_report(model.predict_proba(cal.x), cal.y, model.train_prior, w)
+    assert float(model.validation[BRIER]) == pytest.approx(report.brier, abs=1e-6)
+
+
+def test_a_perfect_climatology_gives_no_skill_rather_than_a_crash() -> None:
+    """Every label one class and a prior that says so: Brier(baseline) is 0."""
+    y = np.zeros(4, dtype=np.int64)
+    p = np.tile([1.0, 0.0, 0.0], (4, 1))
+    report = fold_report(p, y, np.array([1.0, 0.0, 0.0]))
+    assert report.baseline_brier == 0 and math.isnan(report.brier_skill)
+
+
+def test_the_boosters_are_fitted_with_the_uniqueness_weights(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fit and early-stop datasets LightGBM gets carry the uniqueness weights."""
+    seen: list[object] = []
+    real = trainer.lgb.Dataset
+
+    def spy(*a: object, **k: object) -> object:
+        seen.append(k.get("weight"))
+        return real(*a, **k)
+
+    monkeypatch.setattr(trainer.lgb, "Dataset", spy)
+    train(training_rows.rows(), TINY, dataset_ref=D_REF, code_commit="test")
+    tr = examples(training_rows.rows(), TINY, "train")
+    fit, stop = trainer._inner_split(tr, TINY.inner_validation_fraction)
+    expected = [uniqueness(fit.start, fit.end), uniqueness(stop.start, stop.end)]
+    assert len(seen) == 2 * len(TINY.seeds)  # fit and early-stop, once per seed
+    for i, w in enumerate(seen):
+        assert isinstance(w, np.ndarray) and np.array_equal(w, expected[i % 2])
+
+
+def test_the_cutoff_counts_only_labels_the_model_read() -> None:
+    """A row skipped for a missing feature was never read, so its label cannot move the cutoff."""
+    rows = training_rows.rows()
+    skipped = next(r for r in reversed(rows) if training_rows.part(r) == "validation")
+    skipped["features"] = {FEATURES[0]: None, FEATURES[1]: "0.0"}
+    skipped["barrier_labels"]["H1x1"]["available_at"] = "2030-01-01T00:00:00+00:00"
+    model = train(rows, TINY, dataset_ref=D_REF, code_commit="test")
+    assert model.training_cutoff < datetime(2030, 1, 1, tzinfo=UTC)
+
+
+def test_the_class_prior_is_weighted_when_weights_are_given() -> None:
+    prior = class_prior(np.array([0, 1]), np.array([3.0, 1.0]))
+    assert np.allclose(prior, [0.75, 0.25, 0.0])

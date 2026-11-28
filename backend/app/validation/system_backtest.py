@@ -17,8 +17,10 @@ One step per driving bar, at its `available_at` (the clock follows bar availabil
 - **Fresh database per run** (in memory): M06's latest-by-seq reads cannot see another
   run. The fake broker starts with no position, so no Manual Position exists to touch,
   and only M06 writes to it.
-- **Point in time.** Every bar read goes through `_PointInTime`, which raises `LookAhead`
-  on any bar or query later than the step. Regime tags use only days that had ended.
+- **Point in time.** Every bar read by the loop, the model and the experience log goes
+  through `_PointInTime`, which raises `LookAhead` on any bar or query later than the step.
+  The setup history read is filtered by open time and `known_at` instead. Regime tags use
+  only days that had ended.
 - **Live paths never run.** Only an `EvaluationPredictor` is accepted; `DecisionLoop`
   itself still refuses `EvaluationEvidence`. `_EvaluationLoop` is the one override of the
   loop's evidence seam.
@@ -46,7 +48,7 @@ import sqlite3
 import time as wallclock
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -92,6 +94,7 @@ from app.execution.ownership import OwnershipRegistry
 from app.learning.experience import ExperienceLog
 from app.market_data.candles import QUOTE_MAX_AGE
 from app.market_data.session import SessionSchedule
+from app.market_data.sources import HoldoutToken, SourceRegistry, require_unsealed
 from app.market_data.store import CandleStore
 from app.prediction.card import CARD_PIN
 from app.prediction.engine import EvaluationPredictor, Refused
@@ -121,10 +124,9 @@ ACTOR = "x02-system-backtest"
 SETTINGS = EngineSettings(holder=ACTOR)
 BASELINE_STRATEGY = "random_entry"
 NO_TRADE = "NO_TRADE"
-"""The flag #128 adds as `QualityFlag.NO_TRADE` (not on this branch yet): a bar filled flat
-from minutes with no trade. It is not a market quote, so the step keeps the last quote,
-which goes stale: M05 decides nothing and M06 refuses entries on it (QUOTE_STALE), while
-its exits still run at the last price."""
+"""`QualityFlag.NO_TRADE` (#128): a bar filled flat from minutes with no trade. It is not a
+market quote, so the step keeps the last quote, which goes stale: M05 decides nothing and
+M06 refuses entries on it (QUOTE_STALE), while its exits still run at the last price."""
 HISTORY = timedelta(days=420)
 """Calendar days read before the window for the regime tags (252 + 20 trading days)."""
 SIMPLIFICATIONS = (
@@ -189,6 +191,11 @@ class BacktestCost:
     slippage per fill, and the round-trip commission per unit."""
     scale: PriceScale | None = None
     """f(t) for a ratio-adjusted series; None is f = 1."""
+
+    def __post_init__(self) -> None:
+        u = self.unit
+        if min(u.spread, u.slippage, u.commission) < 0:
+            raise ValueError("costs cannot be negative: a cost never helps a trade")
 
     def factor(self, t: datetime) -> Decimal:
         return D(1) if self.scale is None else self.scale.at(t)
@@ -515,6 +522,9 @@ class _EvaluationLoop(DecisionLoop):
 
     def __init__(self, conn: sqlite3.Connection, *, model: EvaluationEvidence,
                  **kw: Any) -> None:  # fmt: skip
+        # A guarantee, not a convention: never on a file database, so never a live account.
+        if any(row[2] for row in conn.execute("PRAGMA database_list")):
+            raise Refused("an evaluation loop runs only on its own in-memory database")
         super().__init__(conn, evidence=_no_live_evidence, **kw)
         self._model = model
 
@@ -792,6 +802,7 @@ def run_system_backtest(
     protocol_hash: str | None = None,
     regimes: RegimeClassifier = protocol_v1_draft,
     policy: RiskPolicy = DEFAULT_POLICY,
+    opening: HoldoutToken | None = None,
 ) -> SystemBacktestResult:
     if not isinstance(model, EvaluationPredictor):
         raise Refused("the system backtest takes only a model loaded by load_for_evaluation")
@@ -801,7 +812,23 @@ def run_system_backtest(
     classifier = getattr(regimes, "__qualname__", None)
     if classifier is None:
         raise ValueError("name the regime classifier (a function): the manifest records it")
+    if opening is not None:
+        # A run that consumes the holdout is evidence under the protocol that opened it.
+        if protocol_hash is not None and protocol_hash != opening.protocol_hash:
+            raise Refused("the holdout was opened under another protocol than the one given")
+        protocol_hash = opening.protocol_hash
     t0 = wallclock.perf_counter()
+    sources = SourceRegistry(candles.conn)
+    # One schedule everywhere (#127 parity): a bound version reads on its source's
+    # schedule, as the recorder, the export and replay do; another one given is refused.
+    spec = replace(spec, session=sources.resolve_schedule(candles.dataset_version, spec.session))
+    # The holdout seal (#128), as the export applies it: the stepped window [start, end).
+    # The lookback history before `start` is a causal input, not evaluation (protocol §3).
+    # An unbound version is not from a sealed historical import: every such import binds
+    # its version before it stores a bar (`import_history`, market_data/history.py). The
+    # recorder treats an unbound version the same way (#169 tracks the policy).
+    require_unsealed(sources.source_of(candles.dataset_version), spec.end, start=spec.start,
+                     opening=opening)  # fmt: skip
     guarded = _PointInTime(candles)
     tf = spec.timeframe
     known_by = spec.end + TIMEFRAME_DURATION[tf] + AVAILABILITY_SLACK
@@ -809,7 +836,7 @@ def run_system_backtest(
     driving = [b for b in history if spec.start <= b.open_time < spec.end]
     if not driving:
         raise ValueError("no driving bar in the window")
-    opening = next((b for b in reversed(history) if b.available_at <= spec.start), None)
+    opening_bar = next((b for b in reversed(history) if b.available_at <= spec.start), None)
     days = daily_bars(history, spec.session)
     known = [d.known_at for d in days]
 
@@ -817,7 +844,7 @@ def run_system_backtest(
         return dict(regimes(t, days[: bisect.bisect_right(known, t)]))
 
     enabled = [s.manifest.strategy_id for s in strategies]
-    sim = _Sim(spec, guarded, opening, policy=policy, enabled=enabled)
+    sim = _Sim(spec, guarded, opening_bar, policy=policy, enabled=enabled)
     loop = _EvaluationLoop(
         sim.conn, model=EvaluationEvidence(model, guarded, spec.session), candles=guarded,
         symbol=spec.symbol, timeframe=tf, context_timeframes=spec.context_timeframes,
@@ -834,7 +861,7 @@ def run_system_backtest(
     baselines = {"no_trade": Baseline(summarize([]), open_at_end=0, equity_change_usd=D(0))}
     if spec.baseline_seed is not None:
         p = ledger.opens / sim.flat_steps if sim.flat_steps else 0.0
-        base = _Sim(spec, guarded, opening, policy=policy, enabled=[BASELINE_STRATEGY])
+        base = _Sim(spec, guarded, opening_bar, policy=policy, enabled=[BASELINE_STRATEGY])
         entrant = _random_entrant(base, random.Random(spec.baseline_seed), p)
         for bar in driving:
             base.step(bar, entrant)

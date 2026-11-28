@@ -137,7 +137,8 @@ def test_the_recorder_records_the_roster_with_provenance_and_never_journals_it(
 
 
 def test_recorder_use_predictors_swaps_the_recorded_models(live: Live) -> None:
-    rec = MarketRecorder(live.conn, candles=live.candles, symbol="XAUUSD", timeframe=M15,
+    rec = MarketRecorder(live.conn, session=None, candles=live.candles, symbol="XAUUSD",
+                         timeframe=M15,
                          context_timeframes=[], horizons=[Horizon(M15, 4)])  # fmt: skip
     champion = live.roster.champion(live.mode, T0 + timedelta(seconds=5))
     assert champion is not None
@@ -218,7 +219,8 @@ def test_the_worker_backs_off_on_a_fault_and_refreshes_the_recorder(live: Live) 
     live.now += timedelta(minutes=1)
     worker.tick()  # inside the backoff: not retried
     assert len(_health(live.conn)) == 1
-    rec = MarketRecorder(live.conn, candles=live.candles, symbol="XAUUSD", timeframe=M15,
+    rec = MarketRecorder(live.conn, session=None, candles=live.candles, symbol="XAUUSD",
+                         timeframe=M15,
                          context_timeframes=[], horizons=[Horizon(M15, 4)])  # fmt: skip
     live.now = T0 + timedelta(seconds=5)
     AutonomyWorker(live.conn, live.loop, roster=live.roster, recorder=rec,
