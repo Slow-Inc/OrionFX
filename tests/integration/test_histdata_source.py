@@ -32,6 +32,7 @@ from app.market_data.histdata import (
 from app.market_data.history import import_history
 from app.market_data.session import XAUUSD_NY_1700
 from app.market_data.sources import (
+    HOLDOUT,
     NO_TRADE_FILL,
     SEALED_FROM,
     SOURCE_SCHEDULES,
@@ -304,5 +305,22 @@ def test_regression_178_an_import_past_the_seal_is_refused_and_ending_at_it_is_n
                   start=sealed - timedelta(days=1))  # fmt: skip
     with pytest.raises(Sealed):
         imp(dataset_version="hd-past", end=sealed + timedelta(hours=1))
-    report = imp(dataset_version="hd-at", end=sealed)
-    assert report.chunks[-1].end == sealed
+    imp(dataset_version="hd-at", end=sealed)
+    stored = conn.execute("SELECT MAX(open_time) FROM candles WHERE dataset_version = 'hd-at'")
+    assert datetime.fromisoformat(stored.fetchone()[0]) < sealed
+
+
+def test_regression_178_fresh_forward_data_after_the_holdout_still_imports(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    day = date(2027, 1, 6)  # a Wednesday after HOLDOUT[1]: no opening needed
+    rows = _day_rows(day, (17, 18))
+    path = tmp_path / "XAUUSD" / "HISTDATA_XAUUSD_M1_202701.zip"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(_zip({"DAT_ASCII_XAUUSD_M1_202701.csv": _csv(rows)}))
+    start = datetime(2027, 1, 6, 5, tzinfo=UTC)  # 00:00 New York (EST)
+    assert start >= HOLDOUT[1]
+    report = import_history(conn, HistDataM1Source(tmp_path), data_source="histdata-xauusd",
+                            symbol="XAUUSD", dataset_version="hd-forward", start=start,
+                            end=start + timedelta(days=1), clock=lambda: LATER)  # fmt: skip
+    assert report.fits
