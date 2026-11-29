@@ -35,7 +35,10 @@ ratio-adjusted continuous GC 1-minute series: gold futures trades as a proxy for
 XAUUSD, kept for reference. Its prices are not tradable spot levels.
 
 `dukascopy-xagusd` is Dukascopy's XAGUSD M1 datafeed, a **data-only** cross-market source
-(`DATA_ONLY_SOURCES`, #207): its bars are features and never traded. `SOURCE_SYMBOLS` binds
+(`DATA_ONLY_SOURCES`, #207): its bars are features and never traded. So are `dukascopy-eurusd`
+(24-hour FX, `FX_NY_1700`, #209) and the bulk HistData keys `histdata-xagusd-eudst` (metals
+schedule) and `histdata-eurusd-eudst` (`FX_NY_1700`) (#215), whose #193 clock is [PROPOSED]
+until a per-symbol price cross-check against Dukascopy. `SOURCE_SYMBOLS` binds
 each real-market key to its symbol, and `import_history` refuses a mismatch.
 
 `SEALED_FROM` keeps the holdout and the unread slice (protocol v1, #132) out of every
