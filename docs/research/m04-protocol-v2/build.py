@@ -38,15 +38,7 @@ PINNED = (
     "backend/app/validation/claimstats.py",
     "scripts/walkforward.py",
 )
-
-
-def _sha256(path: str) -> str:
-    """The sha256 of the file as git stores it (LF line ends), so a Windows checkout with
-    core.autocrlf and a Linux one pin the same bytes."""
-    return hashlib.sha256((ROOT / path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
-
-
-DOCS = "; ".join(f"{p} sha256 {_sha256(p)}" for p in PINNED)
+DOCS = "; ".join(f"{p} sha256 {hashlib.sha256((ROOT / p).read_bytes()).hexdigest()}" for p in PINNED)
 
 
 def v(name: str, value: str, why: str) -> ProtocolValue:
