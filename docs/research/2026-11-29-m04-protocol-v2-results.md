@@ -11,8 +11,7 @@
 - **Errata:**
   - 2026-11-29 (#202): the wording is corrected, and a causal hour baseline is added.
   - 2026-11-29 (#203): the Thai mirror's early-stop condition reads "lower bound not above 0", as the English does.
-
-  - 2026-11-29 (#204): the last bullet of "What this does and does not settle" called the v3 data question the owner's call. It was decided as option A by the agent under the owner's goal brief §1, with the advisor, and the owner can veto before v3's hash (see the v3 proposal §1).
+  - 2026-11-29 (#204): the last bullet of "What this does and does not settle" called the v3 data question the owner's call. It is now decided as option A; the reasons, caveats and the owner's veto are in `2026-11-29-m04-v3-proposal.md` §1.
 
   No number or verdict changed.
 
@@ -89,5 +88,5 @@ The verdicts are `app.learning.v2_gates.walk_forward_verdict` applied to each re
   - สิ่งที่ผลนี้ยืนยันได้คือ ไม่พบ edge ด้านทิศทางที่ตรวจจับได้ภายใต้ gate ของ v2 ในระดับ EV proxy ส่วนระดับ system (G3) ยังไม่ได้รัน
 - **ขั้นต่อไป:**
   - v3 ต้องเป็น protocol version ใหม่ที่ทดสอบข้อมูลชุดอื่นซึ่ง B0 ไม่มี
-  - การจะเทรนบน 2010–2023 ซ้ำหลังจาก v2 fit โมเดลไปแล้ว เป็นเรื่องที่เจ้าของต้องตัดสิน (v1 §8.4)
+  - การจะเทรนบน 2010–2023 ซ้ำหลังจาก v2 fit โมเดลไปแล้ว (v1 §8.4) **erratum 2026-11-29 (#204):** เดิมระบุว่าเป็นเรื่องที่เจ้าของต้องตัดสิน ตอนนี้ตัดสินเป็นทาง A แล้ว เหตุผล ข้อควรระวัง และสิทธิ์ veto ของเจ้าของอยู่ใน `2026-11-29-m04-v3-proposal.md` §1
   - ระหว่างรอ v3 ทำได้แค่ proposal ยังไม่รัน
