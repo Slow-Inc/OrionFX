@@ -7,8 +7,9 @@ open is still a gap: the schedule only excuses closures it names.
 
 The schedule is defined in the exchange's local time zone, so daylight saving moves it
 in UTC by itself. It is a specification per data source and is never inferred from the
-bars. `audit` checks a schedule against stored bars instead: bars inside a closed period
-mean the schedule is wrong for that source, and missing open slots are real gaps.
+bars. `audit` checks a schedule against bars: the import runs it on every chunk before
+storing (closed-slot bars are counted there, then not stored), so bars inside a closed
+period mean the schedule does not fit that source, and missing open slots are real gaps.
 
 `XAUUSD_NY_1700` is the common MT5 gold schedule: closed daily 17:00-18:00 New York time,
 and from Friday 17:00 to Sunday 18:00. It is [PROPOSED]: confirm it against the broker's

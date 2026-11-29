@@ -348,5 +348,29 @@ def test_regression_bars_inside_a_scheduled_closure_are_counted_but_not_stored(
     stored = CandleStore(conn, dataset_version="hd-closed")
     for tf in Timeframe:
         size = TIMEFRAME_DURATION[tf]
-        for bar in stored.bars("XAUUSD", tf, as_of=LATER, limit=10_000):
+        bars = stored.bars("XAUUSD", tf, as_of=LATER, limit=10_000)
+        assert bars  # the open slots are stored
+        for bar in bars:
             assert XAUUSD_NY_1700.expects(bar.open_time, size), (tf, bar.open_time)
+    h1 = {b.open_time for b in stored.bars("XAUUSD", Timeframe.H1, as_of=LATER, limit=100)}
+    assert datetime(2022, 7, 6, 21, tzinfo=UTC) not in h1  # inside the break
+    assert datetime(2022, 7, 6, 22, tzinfo=UTC) in h1  # the reopen
+
+
+def test_regression_a_rerun_from_inside_a_closure_is_not_a_backward_extension(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """The range starts at the break (21:00 UTC in summer) and the file trades from 21:30:
+    those rows are not stored, so a rerun of the same range resumes instead of being
+    refused as an extension backwards (independent review of #189)."""
+    day = date(2022, 7, 6)
+    rows = [r for r in _day_rows(day, (16, 17)) if r[0] >= datetime(2022, 7, 6, 17, 30)]
+    path = tmp_path / "XAUUSD" / "HISTDATA_XAUUSD_M1_202207.zip"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(_zip({"DAT_ASCII_XAUUSD_M1_202207.csv": _csv(rows)}))
+    start = datetime(2022, 7, 6, 21, tzinfo=UTC)
+    imp = partial(import_history, conn, HistDataM1Source(tmp_path), data_source="histdata-xauusd",
+                  symbol="XAUUSD", dataset_version="hd-rerun", start=start,
+                  end=datetime(2022, 7, 7, 4, tzinfo=UTC), clock=lambda: LATER)  # fmt: skip
+    imp()
+    imp()  # refused before the fix: "hd-rerun starts at 2022-07-06 22:00"
