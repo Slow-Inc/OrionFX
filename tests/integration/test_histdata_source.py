@@ -523,6 +523,10 @@ def test_regression_215_a_cross_market_day_imports_and_fits_its_schedule(
     assert report.fits is True
     assert all(report.unexpected_gaps(tf) == 0 for tf in Timeframe)
     assert SourceRegistry(conn).source_of(f"hd-{symbol.lower()}-t") == key
+    hours = conn.execute("SELECT COUNT(*) FROM candles WHERE dataset_version = ? AND"
+                         " symbol = ? AND timeframe = 'H1'",
+                         (f"hd-{symbol.lower()}-t", symbol)).fetchone()[0]  # fmt: skip
+    assert hours == 24 - (0 if break_est is None else 1)  # read from that symbol's cache
 
 
 def test_regression_215_the_import_script_imports_a_symbol_under_its_key(
@@ -543,3 +547,39 @@ def test_regression_215_the_import_script_imports_a_symbol_under_its_key(
     assert check.execute("SELECT COUNT(*) FROM candles WHERE dataset_version = 'hd-xag-t'"
                          " AND symbol = 'XAGUSD'").fetchone()[0] > 0  # fmt: skip
     check.close()
+
+
+def test_regression_215_the_import_script_fetches_the_requested_symbol(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[str] = []
+
+    class Fake:
+        requests = 0
+
+        def __init__(self, cache: Path, *, interval: float, symbol: str) -> None:
+            seen.append(symbol)
+
+        def fetch(self, period: Period) -> bytes:
+            return b"zip"
+
+    monkeypatch.setattr("app.market_data.histdata.HistDataFetcher", Fake)
+    monkeypatch.setattr("sys.argv", ["histdata_import.py", "fetch", "--start-year", "2019",
+                                     "--end-year", "2019", "--symbol", "EURUSD",
+                                     "--cache", str(tmp_path)])  # fmt: skip
+    runpy.run_path(str(Path(__file__).parents[2] / "scripts" / "histdata_import.py"),
+                   run_name="__main__")  # fmt: skip
+    assert seen == ["EURUSD"]
+
+
+def test_regression_215_a_month_page_and_form_carry_the_symbol_and_a_wrong_member_is_refused(
+    tmp_path: Path,
+) -> None:
+    assert page_url(Period(2026, 3), "EURUSD").endswith("/1-minute-bar-quotes/eurusd/2026/3")
+    gold = _zip({"DAT_ASCII_XAUUSD_M1_2019.csv": _csv([(datetime(2019, 1, 2, 9), 1280.0)])})
+    site = FakeSite({"2019": gold})
+    fetcher = HistDataFetcher(tmp_path, transport=site, sleep=[].append, symbol="XAGUSD")
+    with pytest.raises(FetchFailed, match=r"DAT_ASCII_XAGUSD_M1_2019\.csv"):
+        fetcher.fetch(Period(2019))  # gold's file served for silver: refused, not cached
+    assert site.calls[1][3]["fxpair"] == "XAGUSD"
+    assert not fetcher.path(Period(2019)).exists()

@@ -2,8 +2,10 @@
 PRD #120 slice 1; DAT-01).
 
 The fetcher and the source take a `symbol` (`HISTDATA_SYMBOLS`, XAUUSD by default). It sets
-the page path, the form's `fxpair`, the cache folder and the CSV member name; everything
-below is written for XAUUSD and holds per symbol with `xauusd`/`XAUUSD` replaced.
+the page path, the form's `fxpair`, the cache folder and the CSV member name; the fetch and
+parse description below is written for XAUUSD and holds per symbol with `xauusd`/`XAUUSD`
+replaced. The clock evidence is XAUUSD's own (see the note after it); schedules live in
+`sources.py`.
 
 Owner decision 2026-11-28: free public data may be used. HistData is the **bulk M1
 corpus** (Dukascopy throttles too hard for the full range and stays the measured-spread
@@ -83,6 +85,7 @@ __all__ = [
 
 SITE = "https://www.histdata.com"
 PAGE_ROOT = f"{SITE}/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes"
+DEFAULT_SYMBOL = "XAUUSD"
 HISTDATA_SYMBOLS = frozenset({"XAUUSD", "XAGUSD", "EURUSD"})
 """Symbols this module fetches and reads (#215). XAGUSD and EURUSD are data-only
 cross-market symbols; each has its own page, form pair, cache folder and CSV name."""
@@ -149,7 +152,7 @@ class Period:
         raise ValueError(f"not a HistData period: {tag!r}")
 
 
-def page_url(period: Period, symbol: str = "XAUUSD") -> str:
+def page_url(period: Period, symbol: str = DEFAULT_SYMBOL) -> str:
     base = f"{PAGE_ROOT}/{_checked(symbol).lower()}"
     return f"{base}/{period.year}" + ("" if period.month is None else f"/{period.month}")
 
@@ -173,11 +176,11 @@ def _token(page: bytes) -> str:
     return parser.token
 
 
-def _zip_path(cache_dir: Path, period: Period, symbol: str = "XAUUSD") -> Path:
+def _zip_path(cache_dir: Path, period: Period, symbol: str = DEFAULT_SYMBOL) -> Path:
     return cache_dir / symbol / f"{_prefix(symbol)}{period.tag}.zip"
 
 
-def _member(z: zipfile.ZipFile, period: Period, max_bytes: int, symbol: str = "XAUUSD"
+def _member(z: zipfile.ZipFile, period: Period, max_bytes: int, symbol: str = DEFAULT_SYMBOL
             ) -> zipfile.ZipInfo:  # fmt: skip
     """The one expected CSV member, by exact name (no other CSV, no path in the name)."""
     name = f"DAT_ASCII_{symbol}_M1_{period.tag}.csv"
@@ -211,7 +214,7 @@ class _Capped(io.RawIOBase):
 
 
 def read_csv_member(zipped: bytes, period: Period, *, max_bytes: int = MAX_CSV,
-                    symbol: str = "XAUUSD") -> bytes:  # fmt: skip
+                    symbol: str = DEFAULT_SYMBOL) -> bytes:  # fmt: skip
     """The bytes of the one expected CSV member, read in memory (never extracted)."""
     with (
         zipfile.ZipFile(io.BytesIO(zipped)) as z,
@@ -241,7 +244,7 @@ class HistDataFetcher:
         interval: float = MIN_INTERVAL,
         attempts: int = 3,
         backoff: float = 30.0,
-        symbol: str = "XAUUSD",
+        symbol: str = DEFAULT_SYMBOL,
     ) -> None:
         self.symbol = _checked(symbol)
         if interval < MIN_INTERVAL:
@@ -292,7 +295,7 @@ class HistDataFetcher:
 class HistDataM1Source:
     """M1 bars from the cached zips, in time order; reads no network."""
 
-    def __init__(self, cache_dir: Path, symbol: str = "XAUUSD") -> None:
+    def __init__(self, cache_dir: Path, symbol: str = DEFAULT_SYMBOL) -> None:
         self._cache = cache_dir
         self.symbol = _checked(symbol)
 
