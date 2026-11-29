@@ -4,9 +4,10 @@ comes from this function applied to `scripts/walkforward.py evaluate`'s JSON, ne
 reading of the result after it is seen.
 
 Windows:
-- A **model refusal** (`TrainingRefused` because the temperature fit hit its search edge) is
-  a failed window: not positive in the sign test, and below the per-window floor.
-- A **data refusal** (any other `TrainingRefused` message) or a skipped window is **not
+- A **model refusal** (`TrainingRefused` because the temperature fit hit its search edge,
+  or any message not listed in `DATA_REFUSALS`) is a failed window: not positive in the
+  sign test, below the per-window floor, and still judged by G2(b).
+- A **data refusal** (a message in `DATA_REFUSALS`) or a skipped window is **not
   covered**: it leaves the window tests and G2(b), and k_F is recomputed on the covered
   windows. With too few covered windows G1a is "not covered".
 
@@ -16,6 +17,7 @@ Gates evaluated here (walk-forward tier only; G3, G4 and G6 need the system tier
 - G1b: pooled direction-skill LB > 0;
 - G2a: pooled ECE_sweep <= its floor q50 + 0.02;
 - G2b: each covered window's ECE_sweep <= its floor q50 + 0.04;
+A result whose run settings are not the protocol's (`RUN_SETTINGS`) is "not counted".
 - G2c: net edge per trade in units of d, LB > 0, with at least `MIN_TRADES` trades;
 - economic: zero-filled daily P&L mean LB > 0, with at least `MIN_TRADES` trades.
 """
@@ -33,7 +35,15 @@ POOLED_ECE_MARGIN = 0.02
 WINDOW_ECE_MARGIN = 0.04
 MIN_COVERED = 15
 """Fewer covered windows than this and G1a is "not covered" (protocol v2 section 4)."""
-MODEL_REFUSAL = "the temperature fit hit its search edge"
+DATA_REFUSALS = (
+    "too few train rows for a purged early-stopping slice",
+    "training needs labelled train and validation rows",
+)
+"""The `TrainingRefused` messages that mean the data cannot support a fit (trainer.py).
+Any other refusal, including a temperature fit at its edge or a message added later,
+counts as a model refusal: the classification fails closed."""
+RUN_SETTINGS = {"resamples": 10000, "floor_resamples": 1000, "debug": False}
+"""What a counted run must have used (protocol v2 section 4, estimator settings)."""
 
 
 def k_f(n: int) -> int:
@@ -51,9 +61,11 @@ def _gate(ok: bool, **detail: Any) -> dict[str, Any]:
 def walk_forward_verdict(result: dict[str, Any]) -> dict[str, Any]:
     """Each walk-forward gate's pass/fail with its inputs, and the overall verdict."""
     refused = result.get("refused_folds", {})
-    model_refused = {k for k, why in refused.items() if why.startswith(MODEL_REFUSAL)}
-    data_refused = set(refused) - model_refused
+    data_refused = {k for k, why in refused.items() if why.startswith(DATA_REFUSALS)}
+    model_refused = set(refused) - data_refused
     windows = result["per_window"]
+    if set(result.get("skipped_folds", {})) & set(windows):
+        raise ValueError("a skipped window has scores: the result is inconsistent")
     covered = {k: w for k, w in windows.items() if k not in data_refused}
     gates: dict[str, dict[str, Any]] = {}
 
@@ -63,16 +75,14 @@ def walk_forward_verdict(result: dict[str, Any]) -> dict[str, Any]:
     else:
         need = k_f(n)
         positive = sum(1 for k, w in covered.items() if k not in model_refused and w["skill"] > 0)
-        floor_ok = all(w["skill"] >= FLOOR for k, w in covered.items() if k not in model_refused)
-        ok = (result["brier_skill"]["lower"] > 0 and positive >= need and floor_ok
-              and not model_refused)  # fmt: skip
+        floor_ok = not model_refused and all(w["skill"] >= FLOOR for w in covered.values())
+        ok = result["brier_skill"]["lower"] > 0 and positive >= need and floor_ok
         gates["G1a"] = _gate(ok, covered=n, k_f=need, positive=positive, floor_ok=floor_ok,
                              model_refused=sorted(model_refused))  # fmt: skip
     gates["G1b"] = _gate(result["direction_skill"]["lower"] > 0)
     ece = result["ece"]
     gates["G2a"] = _gate(ece["ece_sweep"] <= ece["noise_q50"] + POOLED_ECE_MARGIN)
-    judged = {k: w for k, w in covered.items() if k not in model_refused}
-    bad = sorted(k for k, w in judged.items()
+    bad = sorted(k for k, w in covered.items()
                  if w["ece"]["ece_sweep"] > w["ece"]["noise_q50"] + WINDOW_ECE_MARGIN)  # fmt: skip
     gates["G2b"] = _gate(not bad, failing_windows=bad)
     ev = result["ev_proxy"]
@@ -80,14 +90,22 @@ def walk_forward_verdict(result: dict[str, Any]) -> dict[str, Any]:
     net = ev.get("net_edge_in_d")
     gates["G2c"] = _gate(enough and net is not None and net["lower"] > 0, trades=ev["trades"])
     gates["economic"] = _gate(enough and ev["daily_pnl_mean"]["lower"] > 0, trades=ev["trades"])
-    return {"pass": all(g["pass"] for g in gates.values()), "gates": gates}
+    run = result.get("run")
+    settings_ok = run is not None and all(run.get(k) == v for k, v in RUN_SETTINGS.items())
+    if not settings_ok:
+        status = "not counted"  # a debug run or other estimator settings: never a verdict
+    elif gates["G1a"]["status"] == "not covered":
+        status = "not covered"
+    else:
+        status = "pass" if all(g["pass"] for g in gates.values()) else "fail"
+    return {"pass": status == "pass", "status": status, "gates": gates, "run": run}
 
 
 def no_edge(result: dict[str, Any]) -> bool:
     """The early stop's per-config condition: a direction-skill CI including 0 and no
     economic edge (expectancy <= 0, none, or fewer than MIN_TRADES trades)."""
     ev = result["ev_proxy"]
-    weak_direction = result["direction_skill"]["lower"] <= 0
+    weak_direction = not result["direction_skill"]["lower"] > 0  # NaN counts as weak
     expectancy = ev.get("expectancy")
     no_money = ev["trades"] < MIN_TRADES or expectancy is None or expectancy <= 0
     return bool(weak_direction and no_money)
