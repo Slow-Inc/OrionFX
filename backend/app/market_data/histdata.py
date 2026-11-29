@@ -17,14 +17,21 @@ real fetch confirms it**):
 - The zip holds `DAT_ASCII_XAUUSD_M1_<period>.csv` (and a `.txt` gap report).
 
 Format of the CSV: `YYYYMMDD HHMMSS;open;high;low;close;volume`, semicolon-separated,
-**bid** prices, one row per minute with a tick. The time is **New York local time with
-daylight saving** (America/New_York: UTC-5 in winter, UTC-4 in summer). HistData's FAQ says
+**bid** prices, one row per minute with a tick. To 2018 the time is **New York local time
+with daylight saving** (America/New_York: UTC-5 in winter, UTC-4 in summer); from 2019 it
+is EST with daylight saving on the EU dates (below). HistData's FAQ says
 "EST WITHOUT Day Light Savings", but the data says otherwise: a Colab cross-check of
 HistData closes against Dukascopy's UTC closes (2026-11-28) matched at +4 h on 2021-07-14
 (median |diff| 0.0 over 1,140 minutes; +5 h gave 1.24) and at +5 h on 2021-01-13 (+4 h
-gave 1.49), and a fixed-EST import put the daily break at 22:00-23:00 UTC all year. Both
-US clock changes fall on a Sunday 01:00-03:00 New York, when the market is closed, so an
-ambiguous or non-existent local time is a data error and refuses the file.
+gave 1.49), and a fixed-EST import put the daily break at 22:00-23:00 UTC all year. **From
+2019 the clock changes on the EU dates** instead (#193): in every 2019-2023 week where the
+US and EU clocks disagree, the New York reading put the data's daily break at 20:00 UTC, an
+hour before the schedule's, while 2010-2018 matched it (the cross-check dates above fall
+outside those weeks, so they agree with both rules). So from 2019 the clock is EST with
+daylight saving from the last Sunday of March to the last Sunday of October. Every clock
+change falls while the market is closed (the US ones on a Sunday 01:00-03:00 New York, the
+EU ones at 01:00 UTC on a Sunday), so an ambiguous or non-existent local time is a data
+error and refuses the file.
 
 There is no spread column (`spread` is None, so
 the backtest's stressed spread applies), and the volume column is 0 (`volume` is None
@@ -43,7 +50,7 @@ import time
 import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
 from pathlib import Path
@@ -75,7 +82,14 @@ MAX_ZIP = 64 * 1024 * 1024
 MAX_CSV = 256 * 1024 * 1024
 """A year of XAUUSD M1 is about 20 MB as CSV; the member is read with this cap."""
 NEW_YORK = ZoneInfo("America/New_York")
-"""HistData's clock: New York local time, DST included (see the module docstring)."""
+"""HistData's clock to 2018: New York local time, DST included (see the module docstring)."""
+EU_DATES_FROM = datetime(2019, 1, 1)
+"""From this HistData wall time on, the clock is EST with daylight saving on the EU dates
+(#193). Both rules give UTC-5 from November 2018 to March 2019, so the cutover is exact.
+Observed on 2019-2023 (the hd-xau-v4 export); later years, sealed from research, are
+assumed to keep the same rule."""
+EU_CLOCK = ZoneInfo("Europe/London")
+"""Only its summer-time state is read: every EU zone changes at the same instant, 01:00 UTC."""
 TOKEN = re.compile(r"[A-Za-z0-9_-]{1,128}")
 STAMP = re.compile(r"\d{8} \d{6}")
 PREFIX = "HISTDATA_XAUUSD_M1_"
@@ -96,7 +110,7 @@ class Period:
         return f"{self.year}" if self.month is None else f"{self.year}{self.month:02d}"
 
     def utc_span(self) -> tuple[datetime, datetime]:
-        """[start, end) of the period's bars in UTC (file time is New York local)."""
+        """[start, end) of the period's bars in UTC (file time, converted by `_utc`)."""
         if self.month is None:
             a, b = datetime(self.year, 1, 1), datetime(self.year + 1, 1, 1)
         else:
@@ -296,9 +310,21 @@ def _parse(row: list[str], line: int, period: Period, start: datetime, end: date
 
 
 def _utc(local: datetime) -> datetime:
-    """A New York wall time in UTC; refused if the clock change makes it ambiguous or skips
-    it (the two folds then disagree on the offset)."""
-    first, second = local.replace(tzinfo=NEW_YORK), local.replace(tzinfo=NEW_YORK, fold=1)
-    if first.utcoffset() != second.utcoffset():
-        raise ValueError(f"{local} is ambiguous or does not exist in New York time")
-    return first.astimezone(UTC)
+    """A HistData wall time in UTC; refused if a clock change makes it ambiguous or skips it.
+
+    To 2018 the clock is New York time (the two folds disagree on the offset across a
+    change). From `EU_DATES_FROM` it is EST with daylight saving on the EU dates: of the
+    two offsets, keep the one whose UTC instant agrees with the EU summer-time state."""
+    if local < EU_DATES_FROM:
+        first, second = local.replace(tzinfo=NEW_YORK), local.replace(tzinfo=NEW_YORK, fold=1)
+        if first.utcoffset() != second.utcoffset():
+            raise ValueError(f"{local} is ambiguous or does not exist in New York time")
+        return first.astimezone(UTC)
+    fits = []
+    for hours, summer in ((5, False), (4, True)):
+        at = (local + timedelta(hours=hours)).replace(tzinfo=UTC)
+        if bool(at.astimezone(EU_CLOCK).dst()) == summer:
+            fits.append(at)
+    if len(fits) != 1:
+        raise ValueError(f"{local} is ambiguous or does not exist on HistData's clock")
+    return fits[0]
