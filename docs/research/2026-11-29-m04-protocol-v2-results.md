@@ -11,7 +11,7 @@
 - **Errata:**
   - 2026-11-29 (#202): the wording is corrected, and a causal hour baseline is added.
   - 2026-11-29 (#203): the Thai mirror's early-stop condition reads "lower bound not above 0", as the English does.
-  - 2026-11-29 (#204): the last bullet of "What this does and does not settle" called the v3 data question the owner's call. It is now decided as option A; the reasons, caveats and the owner's veto are in `2026-11-29-m04-v3-proposal.md` §1.
+  - 2026-11-29 (#204): the last bullet of "What this does and does not settle" called the v3 data question the owner's call. Option A is now the agent's proposed default, in effect only without an owner veto before v3's hash; the reasons and caveats are in `2026-11-29-m04-v3-proposal.md` §1.
 
   No number or verdict changed.
 
@@ -63,7 +63,7 @@ The verdicts are `app.learning.v2_gates.walk_forward_verdict` applied to each re
   - other model families.
 
   Those need a **new protocol version**. Any look at subgroups of these scored rows only generates hypotheses for it.
-- **Owner decision before any v3 run.** v1 §8.4 said not to retrain on the same history after a failure. v2 amended that only because v1 had fitted no model. v2 has now fitted three, so whether v3 may train on 2010–2023 again is the owner's call. Until then, v3 can only be a proposal, with no runs. That proposal will carry N forward across versions, declare that v2 informed its design, and test information B0 lacks.
+- **Erratum 2026-11-29 (#204):** this bullet's "owner's call" is superseded. Option A is now the agent's proposed default, in effect only without an owner veto before v3's hash (`2026-11-29-m04-v3-proposal.md` §1). The original text follows. **Owner decision before any v3 run.** v1 §8.4 said not to retrain on the same history after a failure. v2 amended that only because v1 had fitted no model. v2 has now fitted three, so whether v3 may train on 2010–2023 again is the owner's call. Until then, v3 can only be a proposal, with no runs. That proposal will carry N forward across versions, declare that v2 informed its design, and test information B0 lacks.
 
 ---
 
@@ -88,5 +88,5 @@ The verdicts are `app.learning.v2_gates.walk_forward_verdict` applied to each re
   - สิ่งที่ผลนี้ยืนยันได้คือ ไม่พบ edge ด้านทิศทางที่ตรวจจับได้ภายใต้ gate ของ v2 ในระดับ EV proxy ส่วนระดับ system (G3) ยังไม่ได้รัน
 - **ขั้นต่อไป:**
   - v3 ต้องเป็น protocol version ใหม่ที่ทดสอบข้อมูลชุดอื่นซึ่ง B0 ไม่มี
-  - การจะเทรนบน 2010–2023 ซ้ำหลังจาก v2 fit โมเดลไปแล้ว (v1 §8.4) **erratum 2026-11-29 (#204):** เดิมระบุว่าเป็นเรื่องที่เจ้าของต้องตัดสิน ตอนนี้ตัดสินเป็นทาง A แล้ว เหตุผล ข้อควรระวัง และสิทธิ์ veto ของเจ้าของอยู่ใน `2026-11-29-m04-v3-proposal.md` §1
+  - การจะเทรนบน 2010–2023 ซ้ำหลังจาก v2 fit โมเดลไปแล้ว (v1 §8.4) **erratum 2026-11-29 (#204):** เดิมระบุว่าเป็นเรื่องที่เจ้าของต้องตัดสิน ตอนนี้ทาง A เป็นค่าเริ่มต้นที่ agent เสนอ จะมีผลก็ต่อเมื่อเจ้าของไม่ veto ก่อน hash ของ v3 เหตุผลและข้อควรระวังอยู่ใน `2026-11-29-m04-v3-proposal.md` §1
   - ระหว่างรอ v3 ทำได้แค่ proposal ยังไม่รัน
