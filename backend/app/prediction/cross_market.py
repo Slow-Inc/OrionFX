@@ -18,7 +18,8 @@ The join, at `t` (the gold snapshot's `available_at`):
 EURUSD has no daily break, so its 12 slots are 12 hours; silver shares gold's break.
 
 `cross_features` is pure; `cross_from_store` is the one reader that export and live are to
-call, so offline and online cannot drift. Nothing calls them yet (slice 3, #217).
+call, so offline and online cannot drift. `export_dataset(cross_versions=...)` calls
+`cross_snapshot` (#217); live does not yet (no live source before #17).
 Values are quantised like the transforms, so exported bytes are deterministic.
 """
 

@@ -5,7 +5,7 @@ to. A cross version must be a data-only source of that symbol; anything else is 
 
 import json
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -24,7 +24,7 @@ from tests.support.cross_market import cross_bars
 
 from app.core.enums import Mode
 from app.learning.export import export_dataset
-from app.market_data.sources import SourceRegistry, UnknownSource
+from app.market_data.sources import Sealed, SourceRegistry, UnknownSource
 from app.market_data.store import CandleStore
 from app.prediction.cross_market import (
     CROSS_FEATURE_SET,
@@ -148,6 +148,29 @@ def test_the_coverage_script_counts_kept_and_dropped_rows_per_window(
         assert c["rows"] == len(in_w)
         assert c["kept"] == sum(all(r["features"][k] is not None for k in cross_keys())
                                 for r in in_w)  # fmt: skip
-    rows[0]["features"]["X.XAGUSD.H1.log_return"] = None
-    first = next(w for w in script["coverage"](rows) if w != "holdout")
-    assert script["coverage"](rows)[first].get("none:XAGUSD", 0) >= 1
+    assert list(got)[:2] == ["train:0", "test:0"] and list(got)[-1] == "holdout"
+    r0 = next(r for r in rows if r["split"] == "development"
+              and all(r["features"][k] is not None for k in cross_keys()))  # fmt: skip
+    has = [f"{part}:{k}" for part in ("train", "test") for k in r0["folds"][part]]
+    assert has
+    r0["features"]["X.XAGUSD.H1.log_return"] = None
+    after = script["coverage"](rows)
+    for w in has:  # every window holding that row counts it once as missing XAGUSD
+        assert after[w]["none:XAGUSD"] == got[w].get("none:XAGUSD", 0) + 1
+        assert after[w]["kept"] == got[w]["kept"] - 1
+
+
+def test_a_window_reaching_into_the_seal_is_refused_for_a_sealed_cross_source(
+    conn: sqlite3.Connection, gold: CandleStore, tmp_path: Path
+) -> None:
+    """The gold version here is unsealed (`dukascopy`); the cross sources are sealed from
+    2023-11-28, so a window from before the holdout's end to now is refused for them."""
+    _cross(conn)
+    with pytest.raises(Sealed, match=r"dukascopy-(eurusd|xagusd)"):
+        export_dataset(
+            conn, symbol="XAUUSD", timeframe=M15, horizons=[H4], dataset_versions=["v1"],
+            window_start=datetime(2023, 1, 2, tzinfo=UTC), window_end=_bar_close(N),
+            dataset_id="xau-sealed", version="x", out=tmp_path / "x.jsonl", transforms=True,
+            session=None, cross_versions=CROSS, **PLAN,  # type: ignore[arg-type]
+        )  # fmt: skip
+    assert not (tmp_path / "x.jsonl").exists()

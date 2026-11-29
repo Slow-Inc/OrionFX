@@ -35,8 +35,14 @@ def coverage(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
             c["kept"] += not missing
             for s in missing:
                 c[f"none:{s}"] += 1
-    order = sorted(out, key=lambda w: (w == "holdout", int(w.split(":")[1]) if ":" in w else 0, w))
-    return {w: dict(out[w]) for w in order}
+
+    def order(w: str) -> tuple[bool, int, int]:  # fold 0 train, fold 0 test, ..., holdout
+        if w == "holdout":
+            return (True, 0, 0)
+        part, k = w.split(":")
+        return (False, int(k), ("train", "test").index(part))
+
+    return {w: dict(out[w]) for w in sorted(out, key=order)}
 
 
 def main() -> None:

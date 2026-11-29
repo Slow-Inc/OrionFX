@@ -26,7 +26,8 @@ plan, data sources, SHA-256 of the exact bytes). Each row is point in time:
   before #128 and the live recorder's versions, which are not registered yet (#17).
 Only one feature schema is exported. With `transforms`, `features` are the M04 transforms
 of the recorded snapshot (`transform_from_store`, the function the live recorder feeds a
-transform model with), under TRANSFORM_SCHEMA.
+transform model with), under TRANSFORM_SCHEMA; with `cross_versions` (#217) the six
+cross-market features are added and the schema is CROSS_SCHEMA (`m04.transforms.v2`).
 
 Each version is read on its source's session schedule (`SourceRegistry.resolve_schedule`,
 the one the recorder uses); the manifest records each schedule as `session:<id>`.
@@ -257,12 +258,10 @@ def export_dataset(
     cross = _cross_sources(registry, cross_versions, transforms)
     for source in sorted(set(cross.values())):
         require_unsealed(source, window_end, start=window_start, opening=opening)
-    cross_stores = {
-        s: CandleStore(conn, dataset_version=v) for s, v in (cross_versions or {}).items()
-    }
-    cross_schedules = {
-        s: registry.resolve_schedule(v, None) for s, v in (cross_versions or {}).items()
-    }
+    cross_stores, cross_schedules = {}, {}
+    for sym, v in (cross_versions or {}).items():
+        cross_stores[sym] = CandleStore(conn, dataset_version=v)
+        cross_schedules[sym] = registry.resolve_schedule(v, None)
     stores = {v: CandleStore(conn, dataset_version=v) for v in sources}
     plan = walk_forward(window_start, window_end, train=train, test=test, embargo=embargo,
                         holdout=holdout)  # fmt: skip
