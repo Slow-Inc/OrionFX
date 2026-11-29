@@ -52,7 +52,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from app.core.time import Clock, utc_iso, utc_now
-from app.market_data.session import CME_GLOBEX_GC, XAUUSD_NY_1700, SessionSchedule
+from app.market_data.session import CME_GLOBEX_GC, FX_NY_1700, XAUUSD_NY_1700, SessionSchedule
 from app.storage.db import transaction
 
 __all__ = [
@@ -81,6 +81,7 @@ SOURCE_SCHEDULES: Mapping[str, SessionSchedule] = {
     "histdata-xauusd-eudst": XAUUSD_NY_1700,  # [PROPOSED] the #193 clock: see histdata.py
     # XAGUSD: no trade 21:00-22:00 UTC on 2022-06-15 (17:00-18:00 New York), the metals break
     "dukascopy-xagusd": XAUUSD_NY_1700,  # [PROPOSED] one day checked (#207); audit on import
+    "dukascopy-eurusd": FX_NY_1700,  # [PROPOSED] 24-hour FX, checked on three days (#209)
 }
 """Session schedule per data source (XAUUSD, and the data-only symbols)."""
 
@@ -90,14 +91,19 @@ SOURCE_SYMBOLS: Mapping[str, str] = {
     "histdata-xauusd-eudst": "XAUUSD",
     "firstrate-gc": "XAUUSD",  # stored as XAUUSD: GC futures as a spot proxy
     "dukascopy-xagusd": "XAGUSD",
+    "dukascopy-eurusd": "EURUSD",
 }
-"""The symbol each real-market source carries. `import_history` refuses an import whose
+"""The symbol each historical real-market source carries (the live `mt5` feed is bound by
+the broker wiring, #17). `import_history` refuses an import whose
 symbol, or whose source's own symbol, is not its key's (#207): a key names one feed's
 rules (schedule, fill, seal), so another symbol's bars must never be stored under it."""
 
-DATA_ONLY_SOURCES: frozenset[str] = frozenset({"dukascopy-xagusd"})
-"""Cross-market sources whose symbols are features only and can never be traded (v3
-proposal item 2, #207). Trading stays XAUUSD-only (#121)."""
+DATA_ONLY_SOURCES: frozenset[str] = frozenset({"dukascopy-xagusd", "dukascopy-eurusd"})
+"""Cross-market sources whose symbols are features only (v3 proposal item 2, #207, #209).
+Nothing here trades them: the Risk Veto refuses any Trade Intent whose symbol is not the
+configured trading symbol (`risk/veto.py`, `config.trading.symbol`, XAUUSD, #121). This
+set is the declaration the trading config must never name; wiring it into config
+validation is a risk-path change, left to a reviewed PR."""
 
 RETIRED_SOURCES: frozenset[str] = frozenset({"histdata-xauusd"})
 """Keys whose import rule the code no longer implements (#195): versions bound to them
@@ -110,6 +116,7 @@ NO_TRADE_FILL: Mapping[str, timedelta] = {
     "histdata-xauusd": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
     "histdata-xauusd-eudst": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
     "dukascopy-xagusd": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
+    "dukascopy-eurusd": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
 }
 """The longest run of open-session minutes with no bar that a source's import fills as
 "no trade": a flat bar at the previous close, volume 0. Only a source that omits no-trade
@@ -127,6 +134,7 @@ SEALED_FROM: Mapping[str, datetime] = {
     "histdata-xauusd-eudst": UNREAD_SLICE[0],
     "firstrate-gc": UNREAD_SLICE[0],
     "dukascopy-xagusd": UNREAD_SLICE[0],
+    "dukascopy-eurusd": UNREAD_SLICE[0],
 }
 """Per real-market data source: nothing at or after this instant may be recorded, exported
 or read by a statistic until a recorded protocol step opens the holdout. The generic

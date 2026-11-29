@@ -14,7 +14,13 @@ from app.core.enums import DataQuality, Timeframe
 from app.market_data.candles import CandleEngine
 from app.market_data.features import build_feature_snapshot
 from app.market_data.port import RawTick
-from app.market_data.session import CME_GLOBEX_GC, XAUUSD_NY_1700, SessionSchedule, audit
+from app.market_data.session import (
+    CME_GLOBEX_GC,
+    FX_NY_1700,
+    XAUUSD_NY_1700,
+    SessionSchedule,
+    audit,
+)
 from app.market_data.techniques.indicators import make_library, observe
 
 D = Decimal
@@ -201,3 +207,35 @@ def test_the_cme_globex_gold_schedule_closes_17_to_18_new_york_time_across_dst()
     assert not g.is_open(datetime(2026, 1, 9, 22, tzinfo=UTC))  # Friday 17:00 EST
     assert not g.is_open(datetime(2026, 1, 11, 22, 55, tzinfo=UTC))  # Sunday 17:55 EST
     assert g.is_open(datetime(2026, 1, 11, 23, tzinfo=UTC))  # Sunday 18:00 EST
+
+
+# --- a session with no daily break (#209) ------------------------------------------------
+
+
+def test_regression_209_fx_has_no_daily_break_and_a_new_york_17_weekend() -> None:
+    """Measured on Dukascopy EURUSD: every minute of Wednesday 2012-03-14 traded; Sunday
+    opens at 17:00 New York (21:00 UTC on 2022-06-19, EDT; 22:00 UTC on 2022-01-16, EST);
+    Friday 2022-01-14 last traded at 21:59 UTC, so it closes at 17:00 New York."""
+    fx = FX_NY_1700
+    wed = datetime(2026, 1, 7, tzinfo=UTC)  # EST: 17:00 New York is 22:00 UTC
+    assert fx.is_open(wed + timedelta(hours=22, minutes=30))  # inside the metals break
+    assert not S.is_open(wed + timedelta(hours=22, minutes=30))
+    fri = datetime(2026, 1, 9, tzinfo=UTC)
+    assert fx.is_open(fri + timedelta(hours=21, minutes=55))
+    assert not fx.is_open(fri + timedelta(hours=22))
+    sun_summer = datetime(2022, 6, 19, tzinfo=UTC)
+    assert not fx.is_open(sun_summer + timedelta(hours=20, minutes=55))
+    assert fx.is_open(sun_summer + timedelta(hours=21))
+    sun_winter = datetime(2022, 1, 16, tzinfo=UTC)
+    assert not fx.is_open(sun_winter + timedelta(hours=21, minutes=55))
+    assert fx.is_open(sun_winter + timedelta(hours=22))
+    assert not fx.is_open(datetime(2026, 1, 10, 12, tzinfo=UTC))  # Saturday
+
+
+def test_regression_209_a_break_free_schedule_leaves_the_metals_schedules_unchanged() -> None:
+    assert S.daily_break and CME_GLOBEX_GC.daily_break
+    assert SessionSchedule("xauusd-ny-1700", "America/New_York", time(17), time(18)) == S
+    with pytest.raises(ValueError, match="daily_close must be before daily_reopen"):
+        SessionSchedule("bad", "America/New_York", time(17), time(17))
+    # with no daily break the week reopens at the same clock time it closes
+    SessionSchedule("ok", "America/New_York", time(17), time(17), daily_break=False)

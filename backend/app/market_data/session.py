@@ -30,7 +30,14 @@ from zoneinfo import ZoneInfo
 
 from app.core.contracts import CandleClosed
 
-__all__ = ["CME_GLOBEX_GC", "XAUUSD_NY_1700", "ScheduleAudit", "SessionSchedule", "audit"]
+__all__ = [
+    "CME_GLOBEX_GC",
+    "FX_NY_1700",
+    "XAUUSD_NY_1700",
+    "ScheduleAudit",
+    "SessionSchedule",
+    "audit",
+]
 
 STEP = timedelta(minutes=5)
 """Closures start and end on 5-minute boundaries, the finest bar this system builds."""
@@ -47,11 +54,16 @@ class SessionSchedule:
     """Local time the daily break starts (Monday to Thursday) and the week ends (Friday)."""
     daily_reopen: time
     """Local time the market reopens after the daily break, and on Sunday."""
+    daily_break: bool = True
+    """False for a market open Monday to Thursday all day (24-hour FX, #209): it closes only
+    from the Friday `daily_close` to the Sunday `daily_reopen`, which may then be equal."""
 
     def __post_init__(self) -> None:
         ZoneInfo(self.tz)  # an unknown zone fails here, not on the first bar
-        if not self.daily_close < self.daily_reopen:
+        if self.daily_break and not self.daily_close < self.daily_reopen:
             raise ValueError("daily_close must be before daily_reopen on the same day")
+        if not self.daily_break and self.daily_close > self.daily_reopen:
+            raise ValueError("daily_close must not be after daily_reopen")
         for t in (self.daily_close, self.daily_reopen):
             if t.minute % 5 or t.second or t.microsecond:
                 raise ValueError("closures must start and end on 5-minute boundaries")
@@ -65,7 +77,7 @@ class SessionSchedule:
             return clock < self.daily_close
         if day == SUNDAY:
             return clock >= self.daily_reopen
-        return not self.daily_close <= clock < self.daily_reopen
+        return not self.daily_break or not self.daily_close <= clock < self.daily_reopen
 
     def expects(self, open_time: datetime, size: timedelta) -> bool:
         """Whether a bar opening at `open_time` should exist: the market is open for
@@ -100,6 +112,17 @@ XAUUSD_NY_1700 = SessionSchedule(
     daily_reopen=time(18, 0),
 )
 """[PROPOSED] See the module docstring."""
+
+FX_NY_1700 = SessionSchedule(
+    schedule_id="fx-ny-1700",
+    tz="America/New_York",
+    daily_close=time(17, 0),
+    daily_reopen=time(17, 0),
+    daily_break=False,
+)
+"""[PROPOSED] 24-hour FX, Sunday 17:00 to Friday 17:00 New York. Checked on Dukascopy EURUSD
+(#209): every minute of 2012-03-14 traded; Sunday opened at 17:00 New York on 2022-01-16
+and 2022-06-19; Friday 2022-01-14 last traded at 16:59 New York."""
 
 CME_GLOBEX_GC = SessionSchedule(
     schedule_id="cme-globex-gc-et",

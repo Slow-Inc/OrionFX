@@ -239,9 +239,6 @@ class DukascopyM1Source:
         self._fetcher = fetcher
         self._symbol = symbol
         self._divisor = price_divisor(symbol)  # refuses a symbol with no verified scale
-        # Known limit (#205): only decoding is per symbol. `m1_bars` skips Saturdays and the
-        # import path (`scripts/dukascopy_import.py`) uses XAUUSD's source key and schedule,
-        # so another symbol needs its own schedule before it is imported.
 
     @property
     def symbol(self) -> str:
