@@ -1,4 +1,9 @@
-"""HistData.com XAUUSD M1 ASCII bars (#128, PRD #120 slice 1; DAT-01).
+"""HistData.com M1 ASCII bars: XAUUSD, and the data-only XAGUSD and EURUSD (#128, #215;
+PRD #120 slice 1; DAT-01).
+
+The fetcher and the source take a `symbol` (`HISTDATA_SYMBOLS`, XAUUSD by default). It sets
+the page path, the form's `fxpair`, the cache folder and the CSV member name; everything
+below is written for XAUUSD and holds per symbol with `xauusd`/`XAUUSD` replaced.
 
 Owner decision 2026-11-28: free public data may be used. HistData is the **bulk M1
 corpus** (Dukascopy throttles too hard for the full range and stays the measured-spread
@@ -32,6 +37,9 @@ daylight saving from the last Sunday of March to the last Sunday of October. Eve
 change falls while the market is closed (the US ones on a Sunday 01:00-03:00 New York, the
 EU ones at 01:00 UTC on a Sunday), so an ambiguous or non-existent local time is a data
 error and refuses the file.
+
+**The clock was verified on XAUUSD only.** XAGUSD and EURUSD are read with the same rule,
+[PROPOSED] until a per-symbol price cross-check against Dukascopy confirms it (#215).
 
 There is no spread column (`spread` is None, so
 the backtest's stressed spread applies), and the volume column is 0 (`volume` is None
@@ -75,7 +83,6 @@ __all__ = [
 
 SITE = "https://www.histdata.com"
 PAGE_ROOT = f"{SITE}/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes"
-PAGE_BASE = f"{PAGE_ROOT}/xauusd"
 HISTDATA_SYMBOLS = frozenset({"XAUUSD", "XAGUSD", "EURUSD"})
 """Symbols this module fetches and reads (#215). XAGUSD and EURUSD are data-only
 cross-market symbols; each has its own page, form pair, cache folder and CSV name."""
@@ -97,7 +104,6 @@ EU_CLOCK = ZoneInfo("Europe/London")
 """Only its summer-time state is read: every EU zone changes at the same instant, 01:00 UTC."""
 TOKEN = re.compile(r"[A-Za-z0-9_-]{1,128}")
 STAMP = re.compile(r"\d{8} \d{6}")
-PREFIX = "HISTDATA_XAUUSD_M1_"
 
 
 def _checked(symbol: str) -> str:

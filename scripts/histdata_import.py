@@ -11,8 +11,9 @@ Owner decision 2026-11-28: HistData is the bulk M1 corpus (free public data). Tw
   for each past year, and month files for the current year up to the current month (a
   month not published yet is skipped). It stops if free disk falls below `--min-free-gb`.
 - `import` reads only the cache (no network), imports every cached period into the given
-  SQLite file (never `data/orionfx.db` by default) as data source `histdata-xauusd-eudst`, and
-  prints rows, the audit against XAUUSD_NY_1700, filled runs and dropped rows. The import
+  SQLite file (never `data/orionfx.db` by default) under the `--symbol`'s source key
+  (`SOURCES`; XAUUSD by default) and prints rows, the audit against that key's schedule,
+  filled runs and dropped rows. The import
   stops at the seal (`SEALED_FROM`): bars past it are neither stored nor audited (#178).
   The range comes from whole cached years, so it is clipped there rather than refused;
   a cache that starts after the holdout is fresh forward data and imports as is.
@@ -49,7 +50,6 @@ SOURCES = {
 }
 """The source key each `--symbol` imports under. The cross-market keys assume the #193 clock;
 it is re-verified per symbol by price against Dukascopy before their data is trusted (#215)."""
-SOURCE = SOURCES["XAUUSD"]
 
 
 def periods(start_year: int, end_year: int, today: datetime) -> list[Period]:
