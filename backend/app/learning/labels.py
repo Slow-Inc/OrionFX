@@ -104,6 +104,20 @@ class TripleBarrierLabel:
         return self.outcome is not Outcome.AMBIGUOUS
 
 
+def barrier_label_version(k: Decimal) -> str:
+    """The label version at barrier width k (d = k x ATR_M15): LABEL_VERSION at TARGET_ATR,
+    else suffixed with k in hundredths (k = 5.5 -> `.k550`). A protocol picks its own k
+    (#132) without moving TARGET_ATR, which M05's EV reads."""
+    if not k.is_finite() or k <= 0:
+        raise ValueError("a barrier width must be positive and finite")
+    if k == TARGET_ATR:
+        return LABEL_VERSION
+    hundredths = k * 100
+    if hundredths != hundredths.to_integral_value():
+        raise ValueError(f"barrier width {k} is finer than hundredths")
+    return f"{LABEL_VERSION}.k{int(hundredths):03d}"
+
+
 def triple_barrier(
     entry: CandleClosed,
     path: Sequence[CandleClosed],
@@ -111,12 +125,15 @@ def triple_barrier(
     *,
     time_bars: int,
     session: SessionSchedule | None = None,
+    k: Decimal = K,
 ) -> TripleBarrierLabel | None:
     """Label the bar `entry` over the next `time_bars` expected bars of `path` (same
-    symbol and timeframe); None if a bar is missing before it resolves."""
+    symbol and timeframe), with barriers at d = k x ATR; None if a bar is missing before
+    it resolves. The label version names k (`barrier_label_version`)."""
     if time_bars < 1 or atr <= 0:
         raise ValueError("need time_bars >= 1 and a positive ATR")
-    d = K * atr
+    version = barrier_label_version(k)
+    d = k * atr
     upper, lower = entry.close + d, entry.close - d
     step = entry.close_time - entry.open_time
     by_open = {b.open_time: b for b in path}
@@ -126,7 +143,7 @@ def triple_barrier(
     ends_at = slots[-1] + step
 
     def label(outcome: Outcome, move: Decimal | None, bar: CandleClosed) -> TripleBarrierLabel:
-        return TripleBarrierLabel(LABEL_VERSION, outcome, d, move, entry.timeframe,
+        return TripleBarrierLabel(version, outcome, d, move, entry.timeframe,
                                   bar.available_at, ends_at)  # fmt: skip
 
     last = entry
@@ -158,6 +175,7 @@ def label_at(
     *,
     now: datetime,
     session: SessionSchedule | None,
+    k: Decimal = K,
 ) -> TripleBarrierLabel | None:
     """The label of the bar closing at `as_of`, from bars known at `now`, on the finest
     stored timeframe whose bars measure it (M5 first); None when the ATR is missing or
@@ -181,7 +199,7 @@ def label_at(
             if bar is None:
                 break
             path.append(bar)
-        lab = triple_barrier(entry, path, atr, time_bars=n, session=session)
+        lab = triple_barrier(entry, path, atr, time_bars=n, session=session, k=k)
         if lab is not None:
             return lab
     return None

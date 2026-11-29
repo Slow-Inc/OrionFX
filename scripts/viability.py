@@ -47,7 +47,7 @@ def main() -> None:
         default=1,
         help="label window length in --horizon bars (protocol v2 grid)",
     )
-    p.add_argument("--k", default="1.0,1.25,1.5,2.0")
+    p.add_argument("--k", default="1.0,1.25,1.5,2.0", help="barrier widths, in hundredths")
     p.add_argument("--out", type=Path, default=Path("viability"))
     args = p.parse_args()
     if not args.db.exists():

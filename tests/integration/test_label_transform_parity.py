@@ -262,3 +262,32 @@ def test_predictions_are_scored_only_against_their_own_dataset_version(
                                now=END, session=None)  # fmt: skip
     assert [p.prediction.prediction_id for p, _ in scored] == [
         p.prediction.prediction_id for p in v1]  # fmt: skip
+
+
+def test_a_protocol_barrier_width_scales_d_and_names_the_label_version(
+    conn: sqlite3.Connection, candles: CandleStore, tmp_path: Path
+) -> None:
+    """Protocol v2 (#132) labels at k x ATR_M15 with its own k, without touching
+    TARGET_ATR (which M05's EV reads): d scales by k and the label version carries it."""
+    base = {r["as_of"]: r for r in _export(conn, tmp_path / "a.jsonl")}
+    manifest = export_dataset(
+        conn, symbol="XAUUSD", timeframe=M15, horizons=[H4], dataset_versions=["v1"],
+        window_start=_bar_close(0), window_end=_bar_close(N), dataset_id="xau-tb",
+        version="2", out=tmp_path / "b.jsonl", transforms=True, session=None,
+        barrier_k=Decimal("0.5"), **PLAN,
+    )  # fmt: skip
+    assert "labels:m07.labels.tb.v2.k050" in manifest.source_refs
+    key = horizon_key(H4)
+    compared = 0
+    for line in (tmp_path / "b.jsonl").read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        narrow, wide = row["barrier_labels"][key], base[row["as_of"]]["barrier_labels"][key]
+        if narrow is None or wide is None:
+            continue
+        assert narrow["label_version"] == "m07.labels.tb.v2.k050"
+        assert wide["label_version"] == LABEL_VERSION
+        if {narrow["outcome"], wide["outcome"]} <= {"UP", "DOWN"}:  # d is the barrier hit
+            gap = 2 * abs(Decimal(narrow["distance"])) - abs(Decimal(wide["distance"]))
+            assert abs(gap) < Decimal("1e-20")  # 0.5 x ATR rounds at 28 digits
+            compared += 1
+    assert compared > 0

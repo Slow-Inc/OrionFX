@@ -4,7 +4,7 @@ label statistics only, on development data, never past the seal.
 For each k on the pre-declared grid, at the given horizon (H1 for B0), over every M15
 decision point of the era:
 - the tb.v2 label of the bar, through the production `label_at` (finest timeframe first),
-  with d = k x ATR_M15 (the ATR is scaled by k / K, since `label_at` uses d = K x ATR);
+  with d = k x ATR_M15 (`label_at` takes k);
 - ATR_M15 as the snapshot computes it: the default technique behind `ATR_M15`, observed on
   the M15 bars known at the decision bar's `available_at`, on the source's schedule;
 - stressed cost/d = (spread + 2 x slippage + commission) / d with `STRESSED_COST`, in real
@@ -225,8 +225,7 @@ def run_viability(
     for k in ks:
         groups: dict[str, Group] = defaultdict(Group)
         for as_of, atr in points:
-            scaled = None if atr is None else atr * k / K  # label_at's d = K x ATR
-            lab = label_at(store, symbol, as_of, scaled, horizon, now=era_end, session=session)
+            lab = label_at(store, symbol, as_of, atr, horizon, now=era_end, session=session, k=k)
             cost = None if atr is None or atr <= 0 else cost_over_atr(STRESSED_COST, atr * k / K)
             for key in ("all", f"year:{as_of.year}", f"session:{_session_of(as_of)}"):
                 groups[key].labels.append(lab)
