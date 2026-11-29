@@ -12,7 +12,8 @@ until checked against a known day's price**, see `PRICE_DIVISOR`):
   {BID|ASK}_candles_min_1.bi5`. The month in the path is **0-based**.
 - The file is LZMA ("alone" format) compressed; empty means no data that day.
 - Records are 24 bytes, big-endian: int32 seconds since the start of the UTC day, then
-  int32 open, close, low, high in units of 1/`PRICE_DIVISOR`, then float32 volume.
+  int32 open, close, low, high in units of 1/divisor, a per-symbol scale
+  (`PRICE_DIVISORS`; XAUUSD 1/1000), then float32 volume.
 
 The source (`DukascopyM1Source`):
 - OHLC are **bid**, timestamps UTC, as live bars are built from bid ticks.
@@ -39,11 +40,12 @@ import math
 import re
 import struct
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from types import MappingProxyType
 
 from app.market_data._http import USER_AGENT, FetchFailed, http_request, write_atomic
 from app.market_data.port import M1Bar
@@ -65,9 +67,13 @@ __all__ = [
 
 BASE = "https://datafeed.dukascopy.com/datafeed"
 PRICE_DIVISOR = 1000
-"""XAUUSD prices are stored as integers of 1/1000 [PROPOSED: verify on a known day]."""
-PRICE_DIVISORS = {"XAUUSD": PRICE_DIVISOR, "XAGUSD": 1000, "EURUSD": 100_000}
-"""Each symbol's price scale, listed only once verified on a known day (#205, 2026-11-29):
+"""XAUUSD prices are stored as integers of 1/1000. Verified by #193's price cross-check:
+Dukascopy against HistData has median |diff| 0.000 at shift 0 on 2020-03-10, 2020-10-27
+and 2021-03-16."""
+PRICE_DIVISORS: Mapping[str, int] = MappingProxyType(
+    {"XAUUSD": PRICE_DIVISOR, "XAGUSD": 1000, "EURUSD": 100_000}
+)
+"""Each symbol's price scale, read-only and listed only once verified on a known day (#205):
 XAGUSD opens at 21.083 on 2022-06-15 at 1/1000; EURUSD at 1.30791 on 2012-03-14 at
 1/100000 (at 1/1000 it read 130.791). A symbol not listed is refused, never decoded at a
 guessed scale."""
@@ -107,12 +113,15 @@ def day_url(symbol: str, side: str, day: date) -> str:
 
 def price_divisor(symbol: str) -> int:
     """The verified price scale of a symbol's day files; an unlisted symbol fails closed."""
-    if symbol not in PRICE_DIVISORS:
-        raise ValueError(f"{symbol!r} has no verified price scale (PRICE_DIVISORS, #205)")
-    return PRICE_DIVISORS[symbol]
+    try:
+        return PRICE_DIVISORS[symbol]
+    except KeyError:
+        raise ValueError(f"{symbol!r} has no verified price scale (PRICE_DIVISORS, #205)") from None
 
 
-def decode_candles(raw: bytes, day: date, *, divisor: int = PRICE_DIVISOR) -> list[Candle]:
+def decode_candles(raw: bytes, day: date, *, divisor: int) -> list[Candle]:
+    """A day file's candles at `divisor`, the symbol's scale (`price_divisor`). There is no
+    default: a scale left out would decode another symbol 100x off without a signal (#205)."""
     if not raw:
         return []
     if len(raw) > MAX_RAW:
@@ -201,7 +210,9 @@ class DukascopyFetcher:
         if path.exists():
             return path.read_bytes()
         body = self._get(day_url(symbol, side, day))
-        decode_candles(body, day)  # cache only a file that decodes: a bad body never sticks
+        # cache only a file that decodes: a bad body never sticks. Structural check only:
+        # the prices are discarded, so any scale serves, and an unverified symbol can be probed.
+        decode_candles(body, day, divisor=1)
         write_atomic(path, body)
         return body
 
@@ -228,6 +239,9 @@ class DukascopyM1Source:
         self._fetcher = fetcher
         self._symbol = symbol
         self._divisor = price_divisor(symbol)  # refuses a symbol with no verified scale
+        # Known limit (#205): only decoding is per symbol. `m1_bars` skips Saturdays and the
+        # import path (`scripts/dukascopy_import.py`) uses XAUUSD's source key and schedule,
+        # so another symbol needs its own schedule before it is imported.
 
     def m1_bars(self, start: datetime, end: datetime) -> Iterator[M1Bar]:
         day = start.astimezone(UTC).date()
