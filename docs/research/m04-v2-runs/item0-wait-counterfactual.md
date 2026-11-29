@@ -12,8 +12,20 @@
 | Q3 | 847 | 0.347–0.505 | −1.218 | 0.45 |
 | Q4 (high) | 848 | 0.505–0.908 | −0.660 | 0.44 |
 
-**Reading.** Every quartile loses about the stressed cost (1.07). High-P(FLAT) trades lose less because their moves are smaller, not because they win more. So WAIT on B0's incidental P(FLAT) shrinks the loss but creates no edge. This is item 1's economic baseline. Item 1 itself, a dedicated FLAT target, is a different model and remains to be tested under option A.
+**Reading: the pre-registered question is answered no.** The question was whether the trades WAIT would skip lose more than the ones it keeps.
+- **All four quartiles are net-negative.** Q1–Q3 lose about the stressed cost (1.07), and Q4 loses −0.66.
+- **The high-P(FLAT) trades are the *least*-losing.** Their moves are smaller, and they do not win more often.
+- **So WAIT when P(FLAT) is high skips the best of them.** The kept 2,541 trades average −1.106 against −0.660 for the skipped 848, which is worse per trade than the overall −0.994.
+- **The reverse rule does no better.** Skipping the lowest quartile leaves −0.976 per trade, still a loss.
+
+WAIT on B0's incidental P(FLAT) therefore creates no edge in either direction. This sets item 1's economic baseline: a dedicated FLAT model must make the kept trades profitable, not merely fewer. Item 1 remains to be tested under option A.
 
 ---
 
-**ภาษาไทย:** การสำรวจที่ไม่นับผล บนข้อมูล development ใช้เทรดของ proxy ของ B0 แบบ out-of-sample ทั้ง 3,389 เทรด (protocol v2, export `e8cc4ed4…`) แบ่งตาม P(FLAT) ของ B0 ณ ตอนเข้าเทรด ทุก quartile ขาดทุนราวเท่ากับต้นทุน (−0.66 ถึง −1.22 ต่อเทรด อัตราชนะ 0.44–0.47) WAIT ตาม P(FLAT) ช่วยลดขาดทุนได้แต่ไม่สร้าง edge ผลนี้เป็น baseline ด้านเศรษฐกิจของข้อ 1 ส่วนข้อ 1 เองซึ่งเป็นโมเดลที่มีเป้าหมาย FLAT โดยเฉพาะ ยังต้องทดสอบภายใต้ทาง A สคริปต์ที่ commit ไว้ทำซ้ำตัวเลขเหล่านี้ได้จาก input สองไฟล์ ซึ่ง sha256 ตรงกับ `verdicts.json` ผู้รันและผู้ตรวจคือ agent วันที่ 2026-11-29
+**ภาษาไทย:** การสำรวจที่ไม่นับผล บนข้อมูล development ใช้เทรดของ proxy ของ B0 แบบ out-of-sample ทั้ง 3,389 เทรด (protocol v2, export `e8cc4ed4…`) แบ่งตาม P(FLAT) ของ B0 ณ ตอนเข้าเทรด **คำตอบของคำถามที่ประกาศไว้ล่วงหน้าคือไม่**
+- **ทุก quartile ขาดทุนสุทธิ:** Q1–Q3 ขาดทุนราวเท่ากับต้นทุน (1.07) ส่วน Q4 ขาดทุน −0.66
+- **เทรดที่ P(FLAT) สูงคือกลุ่มที่ขาดทุน*น้อยที่สุด*:** เพราะราคาขยับน้อยกว่า ไม่ได้ชนะบ่อยกว่า
+- **การ WAIT เมื่อ P(FLAT) สูงจึงข้ามเทรดที่ดีที่สุดทิ้ง:** เทรดที่เหลือ 2,541 เทรดขาดทุนเฉลี่ย −1.106 เทียบกับ −0.660 ของ 848 เทรดที่ข้ามไป ซึ่งแย่กว่าค่าเฉลี่ยรวม −0.994
+- **กฎกลับด้านก็ไม่ดีขึ้น:** การข้าม quartile ต่ำสุดเหลือ −0.976 ต่อเทรด ยังขาดทุนอยู่
+
+WAIT ตาม P(FLAT) ของ B0 จึงไม่สร้าง edge ไม่ว่าจะกรองทางไหน ผลนี้คือ baseline ด้านเศรษฐกิจของข้อ 1 โมเดล FLAT โดยเฉพาะต้องทำให้เทรดที่เหลือมีกำไร ไม่ใช่แค่ทำให้จำนวนเทรดน้อยลง ข้อ 1 ยังต้องทดสอบภายใต้ทาง A สคริปต์ที่ commit ไว้ทำซ้ำตัวเลขเหล่านี้ได้จาก input สองไฟล์ ซึ่ง sha256 ตรงกับ `verdicts.json` ผู้รันและผู้ตรวจคือ agent วันที่ 2026-11-29

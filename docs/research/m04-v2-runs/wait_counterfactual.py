@@ -21,6 +21,8 @@ from statistics import mean
 
 
 def main() -> None:
+    if len(sys.argv) != 3:
+        sys.exit("usage: wait_counterfactual.py <full result .json> <.scored.jsonl>")
     with open(sys.argv[1], encoding="utf-8") as fh:
         trades = json.load(fh)["ev_proxy"]["trade_list"]
     with open(sys.argv[2], encoding="utf-8") as fh:
