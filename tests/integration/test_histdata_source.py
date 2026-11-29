@@ -269,15 +269,41 @@ def test_regression_the_colab_cross_check_summer_prices_match_utc_at_plus_four(
     assert bar.open_time == datetime(2021, 1, 13, 14, 0, tzinfo=UTC)  # +5 h in winter
 
 
-@pytest.mark.parametrize("stamp", ["20211107 013000", "20210314 023000"])
-def test_an_ambiguous_or_missing_new_york_time_refuses_the_file(tmp_path: Path, stamp: str) -> None:
-    """Both US clock changes fall on a Sunday 01:00-03:00 New York, when the market is
-    closed: a row there is a data error, never guessed."""
-    path = tmp_path / "XAUUSD" / "HISTDATA_XAUUSD_M1_2021.zip"
+@pytest.mark.parametrize("stamp", ["20181104 013000", "20180311 023000",
+                                   "20211030 203000", "20210327 203000"])  # fmt: skip
+def test_an_ambiguous_or_missing_local_time_refuses_the_file(tmp_path: Path, stamp: str) -> None:
+    """Every clock change falls while the market is closed: the US ones (to 2018) on a
+    Sunday 01:00-03:00 New York, the EU ones (from 2019) at 01:00 UTC Sunday, a Saturday
+    20:00-21:00 on HistData's clock. A row there is a data error, never guessed."""
+    year = stamp[:4]
+    path = tmp_path / "XAUUSD" / f"HISTDATA_XAUUSD_M1_{year}.zip"
     path.parent.mkdir(parents=True)
-    path.write_bytes(_zip({"DAT_ASCII_XAUUSD_M1_2021.csv": f"{stamp};1;1;1;1;0\r\n".encode()}))
+    member = f"DAT_ASCII_XAUUSD_M1_{year}.csv"
+    path.write_bytes(_zip({member: f"{stamp};1;1;1;1;0\r\n".encode()}))
     with pytest.raises(ValueError, match="line 1"):
-        list(HistDataM1Source(tmp_path).m1_bars(datetime(2021, 1, 1, tzinfo=UTC), LATER))
+        list(HistDataM1Source(tmp_path).m1_bars(datetime(int(year), 1, 1, tzinfo=UTC), LATER))
+
+
+@pytest.mark.parametrize(
+    ("local", "utc"),
+    [(datetime(2020, 3, 10, 16, 30), datetime(2020, 3, 10, 21, 30)),  # US on DST, EU not
+     (datetime(2020, 10, 27, 16, 30), datetime(2020, 10, 27, 21, 30)),  # EU off DST, US not
+     (datetime(2020, 4, 7, 16, 30), datetime(2020, 4, 7, 20, 30)),  # both on DST
+     (datetime(2018, 3, 13, 16, 30), datetime(2018, 3, 13, 20, 30)),  # to 2018: US dates
+     (datetime(2018, 10, 30, 16, 30), datetime(2018, 10, 30, 20, 30))],
+)  # fmt: skip
+def test_regression_193_from_2019_the_clock_changes_on_the_eu_dates(
+        tmp_path: Path, local: datetime, utc: datetime) -> None:  # fmt: skip
+    """The hd-xau-v4 export (2026-11-29): in every 2019-2022 week where the US and EU
+    clocks disagree, the data's daily break landed at 20:00 UTC, an hour before the
+    schedule's 17:00 New York, while 2010-2018 matched the schedule. HistData's clock is
+    EST with daylight saving on the EU dates from 2019 (both rules give UTC-5 over the
+    2018-19 winter, so the cutover is exact)."""
+    path = tmp_path / "XAUUSD" / f"HISTDATA_XAUUSD_M1_{local.year}.zip"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(_year_zip(local.year, [(local, 1900.0)]))
+    (bar,) = HistDataM1Source(tmp_path).m1_bars(datetime(local.year, 1, 1, tzinfo=UTC), LATER)
+    assert bar.open_time == utc.replace(tzinfo=UTC)
 
 
 def test_a_year_file_supersedes_cached_month_files_of_that_year(tmp_path: Path) -> None:
