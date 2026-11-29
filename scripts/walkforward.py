@@ -26,7 +26,6 @@ import json
 import sqlite3
 import sys
 import time
-from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -43,6 +42,7 @@ from app.runtime.market_recorder import MarketRecorder
 from app.storage.db import connect, migrate
 
 SYMBOL = "XAUUSD"
+STEP = timedelta(minutes=15)
 TRANSFORM_CATALOG = {"CAT-T01-01", "CAT-T01-04", "CAT-T01-05", "CAT-T01-06", "CAT-T01-07",
                      "CAT-T01-08", "CAT-T01-09"}  # fmt: skip
 """What `app.prediction.transforms` reads: SMA, RSI, MACD, ATR, ADX, DI, Bollinger."""
@@ -70,18 +70,19 @@ class _Clock:
 
 
 def _newest(conn: sqlite3.Connection, version: str, now: datetime) -> tuple[str | None, str | None]:
-    """The newest M15 bar available by `now`, and the newest recorded snapshot's bar."""
-    args = (version, SYMBOL, Timeframe.M15.value, now.isoformat())
-    found = conn.execute(
-        "SELECT MAX(available_at) FROM candles WHERE dataset_version = ? AND"
+    """The newest M15 bar's close known by `now`, and the newest recorded snapshot's as_of
+    (both on the tables' primary-key order, so neither scans the table)."""
+    key = (version, SYMBOL, Timeframe.M15.value, now.isoformat())
+    bar = conn.execute(
+        "SELECT MAX(open_time) FROM candles WHERE dataset_version = ? AND"
         " symbol = ? AND timeframe = ? AND available_at <= ?",
-        args,
-    )
-    bar = found.fetchone()[0]
-    snap = conn.execute("SELECT MAX(available_at) FROM learning_snapshots WHERE"
-                        " dataset_version = ? AND symbol = ? AND timeframe = ?",
-                        (version, SYMBOL, Timeframe.M15.value)).fetchone()[0]  # fmt: skip
-    return bar, snap
+        key,
+    ).fetchone()[0]
+    snap = conn.execute("SELECT MAX(as_of) FROM learning_snapshots WHERE symbol = ? AND"
+                        " timeframe = ? AND dataset_version = ?",
+                        (SYMBOL, Timeframe.M15.value, version)).fetchone()[0]  # fmt: skip
+    close = None if bar is None else (datetime.fromisoformat(bar) + STEP).isoformat()
+    return close, snap
 
 
 def backfill(args: argparse.Namespace) -> None:
@@ -131,7 +132,8 @@ def run_evaluate(args: argparse.Namespace) -> None:
     scored = score(rows, config, dataset_ref=args.dataset_ref, code_commit=args.commit)
     horizon = Horizon(config.horizon, config.horizon_bars).length
     result = evaluate(scored, cost=float(STRESSED_COST.total), horizon=horizon,
-                      resamples=args.resamples, seed=args.seed)  # fmt: skip
+                      resamples=args.resamples, seed=args.seed,
+                      floor_resamples=args.floor_resamples)  # fmt: skip
     result["config"] = config.as_json
     result["seconds"] = round(time.perf_counter() - t0, 1)
     args.out.write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
@@ -142,17 +144,17 @@ def run_evaluate(args: argparse.Namespace) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
-    commands: dict[str, Callable[[argparse.Namespace], None]] = {}
+    parsers: dict[str, argparse.ArgumentParser] = {}
     for name, fn in (("backfill", backfill), ("export", export)):
-        s = sub.add_parser(name)
+        s = parsers[name] = sub.add_parser(name)
+        s.set_defaults(fn=fn)
         s.add_argument("--db", type=Path, required=True)
         s.add_argument("--version", required=True)
         s.add_argument("--start", type=_utc, required=True)
         s.add_argument("--end", type=_utc, required=True)
         s.add_argument("--horizon-bars", type=_positive, default=12)
-        commands[name] = fn
-    sub.choices["backfill"].add_argument("--step-days", type=_positive, default=30)
-    e = sub.choices["export"]
+    parsers["backfill"].add_argument("--step-days", type=_positive, default=30)
+    e = parsers["export"]
     e.add_argument("--k", default="5.5")
     e.add_argument("--train-days", type=_positive, default=3 * 365)
     e.add_argument("--test-days", type=_positive, default=182)
@@ -160,16 +162,17 @@ def main() -> None:
     e.add_argument("--dataset-version", default="1")
     e.add_argument("--out", type=Path, required=True)
     v = sub.add_parser("evaluate")
+    v.set_defaults(fn=run_evaluate)
     v.add_argument("--rows", type=Path, required=True)
     v.add_argument("--config", type=Path, required=True)
     v.add_argument("--out", type=Path, required=True)
     v.add_argument("--dataset-ref", default="unpinned")
     v.add_argument("--commit", default="unpinned")
     v.add_argument("--resamples", type=_positive, default=2000)
+    v.add_argument("--floor-resamples", type=_positive, default=300)
     v.add_argument("--seed", type=int, default=132)
-    commands["evaluate"] = run_evaluate
     args = p.parse_args()
-    commands[args.cmd](args)
+    args.fn(args)
 
 
 if __name__ == "__main__":

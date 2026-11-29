@@ -3,9 +3,11 @@
 **Layout.** The export's walk-forward folds (#128) roll forward by the test length. Fold
 k's model is trained on fold k's train window and temperature-calibrated on fold k's test
 window (`trainer.train`), so that window is in-sample for it. Its out-of-sample rows are
-fold k+1's test window: it starts where fold k's ends (the export purges by label end, so
-no fold-k label reaches into it), and model k never read it. F folds give F-1 scored
-windows; the last fold's model has no next window.
+fold k+1's test window: it starts where fold k's ends, and model k never read it (each
+window keeps only rows whose label ends inside it). So each model is scored one test
+length after its calibration slice, as a model kept in service that long would be. F
+folds give F-1 scored windows; the last fold's model has no next window. Days are UTC
+days, not the backtest's session days (#131), for the bootstrap blocks and daily P&L.
 
 **Model metrics** (protocol G1/G2), on the pooled scored rows:
 - Brier skill against the scoring model's train-split class prior, with a one-sided day
@@ -33,6 +35,7 @@ import numpy as np
 
 from app.learning.evaluation import brier
 from app.learning.trainer import LightGBMConfig, examples, train
+from app.prediction.adapters import lightgbm_native as adapter
 from app.validation.claimstats import (
     brier_skill_ci,
     ece_noise_floor_consistency,
@@ -40,8 +43,7 @@ from app.validation.claimstats import (
     mean_ci,
 )
 
-UP, DOWN = 0, 1
-"""The adapter's class order: UP, DOWN, FLAT."""
+UP, DOWN = adapter.CLASSES.index("UP"), adapter.CLASSES.index("DOWN")
 BLOCK_DAYS = 5
 
 
@@ -130,32 +132,39 @@ def _thinned(scored: list[Scored], horizon: timedelta) -> list[Scored]:
 
 
 def evaluate(
-    scored: list[Scored], *, cost: float, horizon: timedelta, resamples: int, seed: int
+    scored: list[Scored],
+    *,
+    cost: float,
+    horizon: timedelta,
+    resamples: int,
+    seed: int,
+    floor_resamples: int = 300,
 ) -> dict[str, Any]:
-    """The protocol's walk-forward statistics for one config, JSON-ready."""
+    """The protocol's walk-forward statistics for one config, JSON-ready. `resamples` is
+    for the bootstrap bounds; `floor_resamples` for the ECE noise floor, of which only the
+    median is reported."""
     if not scored:
         raise ValueError("nothing was scored")
     p = np.asarray([s.probs for s in scored])
     base = np.asarray([s.prior for s in scored])
     y = np.asarray([s.label for s in scored], dtype=np.int64)
+    fold = np.asarray([s.model_fold for s in scored])
+    day = np.asarray([s.as_of for s in scored]) // 86400  # UTC days
     per_row = ((p - np.eye(3)[y]) ** 2).sum(axis=1)
     per_row_base = ((base - np.eye(3)[y]) ** 2).sum(axis=1)
-    days: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
-    for s, m, r in zip(scored, per_row, per_row_base, strict=True):
-        days[_day(s.as_of)][0] += float(m)
-        days[_day(s.as_of)][1] += float(r)
-    units = [(m, r) for m, r in (days[d] for d in sorted(days))]
+    units = [(float(per_row[day == d].sum()), float(per_row_base[day == d].sum()))
+             for d in np.unique(day)]  # fmt: skip
     skill = brier_skill_ci(units, block=BLOCK_DAYS, resamples=resamples, seed=seed,
                            one_sided=True)  # fmt: skip
     per_window = {}
-    for k in sorted({s.model_fold for s in scored}):
-        idx = [i for i, s in enumerate(scored) if s.model_fold == k]
-        b, b0 = brier(p[idx], y[idx]), brier(base[idx], y[idx])
-        per_window[str(k)] = {"rows": len(idx), "brier": b, "brier_prior": b0,
-                              "skill": 1 - b / b0 if b0 else float("nan")}  # fmt: skip
+    for k in np.unique(fold):
+        mask = fold == k
+        b, b0 = brier(p[mask], y[mask]), brier(base[mask], y[mask])
+        per_window[str(int(k))] = {"rows": int(mask.sum()), "brier": b, "brier_prior": b0,
+                                   "skill": 1 - b / b0 if b0 else float("nan")}  # fmt: skip
     thin = _thinned(scored, horizon)
     thin_p = [list(s.probs) for s in thin]
-    floor = ece_noise_floor_consistency(thin_p, n_resamples=resamples, seed=seed)
+    floor = ece_noise_floor_consistency(thin_p, n_resamples=floor_resamples, seed=seed)
     trades = ev_trades(scored, cost=cost)
     daily: dict[str, float] = defaultdict(float)
     for t in trades:
