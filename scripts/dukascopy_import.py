@@ -1,4 +1,4 @@
-"""Fetch Dukascopy XAUUSD M1 candles into the local cache, then import them (#128).
+"""Fetch Dukascopy M1 candles into the local cache, then import them (#128, #212).
 
 Owner decision 2026-11-28: Dukascopy is the spread source and gap fill (HistData is the bulk
 corpus). Two steps, so the slow,
@@ -32,12 +32,12 @@ from app.core.bet import STRESSED_COST
 from app.core.enums import Timeframe
 from app.learning.cost_log import era_costs
 from app.market_data.dukascopy import (
-    PRICE_DIVISOR,
     SIDES,
     DukascopyFetcher,
     DukascopyM1Source,
     check_day,
     decode_candles,
+    price_divisor,
 )
 from app.market_data.history import import_history
 from app.market_data.session import MAX_CLOSED, SATURDAY
@@ -47,41 +47,51 @@ from app.storage.db import connect, migrate
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "data" / "historical" / "dukascopy"
-SOURCE = "dukascopy-xauusd"
-LEAD = MAX_CLOSED + NO_TRADE_FILL[SOURCE] + timedelta(days=1)
+SOURCES = {"XAUUSD": "dukascopy-xauusd", "XAGUSD": "dukascopy-xagusd", "EURUSD": "dukascopy-eurusd"}
+"""The source key each `--symbol` imports under (`SOURCE_SYMBOLS`). XAGUSD and EURUSD are
+data-only cross-market symbols (#207, #209)."""
+SOURCE = SOURCES["XAUUSD"]
+LEAD = MAX_CLOSED + max(NO_TRADE_FILL[k] for k in SOURCES.values()) + timedelta(days=1)
 """The importer reads MAX_CLOSED + the no-tick fill limit before a range (`import_history`);
 fetch that too, plus a day for whole-day files."""
-REFERENCE_DAY = date(2020, 8, 6)
-REFERENCE_RANGE = (Decimal(1990), Decimal(2100))
-"""Gold's record near $2,070 on 2020-08-06 [from memory, not a cited source]. The
-neighbouring months (July ~$1,780, September ~$1,930) and a wrong divisor (x10) fall
-outside it, so a pass checks both the price scale and the 0-based month."""
+REFERENCES: dict[str, tuple[date, tuple[Decimal, Decimal]]] = {
+    "XAUUSD": (date(2020, 8, 6), (Decimal(1990), Decimal(2100))),
+    "XAGUSD": (date(2022, 6, 15), (Decimal("20.5"), Decimal("22.5"))),
+    "EURUSD": (date(2022, 6, 15), (Decimal("1.03"), Decimal("1.06"))),
+}
+"""Per symbol, a reference day and a price range that a wrong scale or month fails.
+- XAUUSD: gold's record near $2,070 on 2020-08-06 [from memory, not a cited source]; July
+  (~$1,780), September (~$1,930) and a x10 divisor fall outside it.
+- XAGUSD and EURUSD: measured on Dukascopy BID 2022-06-15 (2026-11-30, #212): XAGUSD
+  21.032..21.841, EURUSD 1.0359..1.05077. A x10 divisor and the July file (XAGUSD ~18.7,
+  EURUSD ~1.00-1.01 [from memory]) fall outside."""
 
 
 def _utc(d: date) -> datetime:
     return datetime(d.year, d.month, d.day, tzinfo=UTC)
 
 
-def check_reference(fetcher: DukascopyFetcher) -> None:
-    """Refuse the fetch unless the reference day decodes as expected: every bid and ask
-    candle well formed and inside REFERENCE_RANGE, and ask >= bid (`check_day`)."""
+def check_reference(fetcher: DukascopyFetcher, symbol: str = "XAUUSD") -> None:
+    """Refuse the fetch unless the symbol's reference day decodes as expected: every bid and
+    ask candle well formed and inside its range, and ask >= bid (`check_day`)."""
+    day, (low, high) = REFERENCES[symbol]
     sides = [
-        [c for c in decode_candles(fetcher.day_file("XAUUSD", s, REFERENCE_DAY), REFERENCE_DAY,
-                                  divisor=PRICE_DIVISOR)
+        [c for c in decode_candles(fetcher.day_file(symbol, s, day), day,
+                                  divisor=price_divisor(symbol))
          if c.volume > 0]
         for s in SIDES
     ]  # fmt: skip
-    problems = check_day(*sides, *REFERENCE_RANGE)
+    problems = check_day(*sides, low, high)
     if problems:
-        sys.exit(f"reference day {REFERENCE_DAY} fails ({len(problems)} problems, first:"
-                 f" {problems[0]}): check PRICE_DIVISOR, field order, month")  # fmt: skip
+        sys.exit(f"{symbol} reference day {day} fails ({len(problems)} problems, first:"
+                 f" {problems[0]}): check PRICE_DIVISORS, field order, month")  # fmt: skip
     closes = [c.close for c in sides[0]]
-    print(f"reference {REFERENCE_DAY}: bid close {min(closes)}..{max(closes)}, checks pass")
+    print(f"{symbol} reference {day}: bid close {min(closes)}..{max(closes)}, checks pass")
 
 
 def fetch(args: argparse.Namespace) -> None:
     fetcher = DukascopyFetcher(args.cache, interval=args.interval)
-    check_reference(fetcher)
+    check_reference(fetcher, args.symbol)
     day, t0 = args.start - LEAD, time.perf_counter()  # the importer reads LEAD back
     while day < args.end:
         free_gb = shutil.disk_usage(args.cache).free / 1e9
@@ -89,7 +99,7 @@ def fetch(args: argparse.Namespace) -> None:
             sys.exit(f"stopped at {day}: {free_gb:.1f} GB free < {args.min_free_gb} GB")
         if day.weekday() != SATURDAY:
             for side in SIDES:
-                fetcher.day_file("XAUUSD", side, day)
+                fetcher.day_file(args.symbol, side, day)
         if day.day == 1:
             print(f"{day} requests={fetcher.requests} {time.perf_counter() - t0:.0f}s "
                   f"free={free_gb:.1f}GB", flush=True)  # fmt: skip
@@ -103,11 +113,12 @@ def _offline(url: str, user_agent: str, timeout: float) -> tuple[int, bytes]:
 
 def run_import(args: argparse.Namespace) -> None:
     fetcher = DukascopyFetcher(args.cache, transport=_offline)
-    source = DukascopyM1Source(fetcher)
+    source = DukascopyM1Source(fetcher, symbol=args.symbol)
+    key = SOURCES[args.symbol]
     conn = connect(args.db)
     migrate(conn)
     t0 = time.perf_counter()
-    report = import_history(conn, source, data_source=SOURCE, symbol="XAUUSD",
+    report = import_history(conn, source, data_source=key, symbol=args.symbol,
                             dataset_version=args.version, start=_utc(args.start),
                             end=_utc(args.end))  # fmt: skip
     elapsed = time.perf_counter() - t0
@@ -120,6 +131,8 @@ def run_import(args: argparse.Namespace) -> None:
               f" unexpected_gaps={report.unexpected_gaps(tf)}")  # fmt: skip
     print(f"  filled runs={len(report.filled_runs)} minutes={report.filled_minutes}"
           f" issues={dict(report.issues)} fits={report.fits}")  # fmt: skip
+    if args.symbol != "XAUUSD":
+        return  # the spread-per-era log is priced against XAUUSD's STRESSED_COST only
     sealed = SEALED_FROM[SOURCE]
     m15 = store.bars("XAUUSD", Timeframe.M15, as_of=sealed, after=_utc(args.start) - timedelta(1))
     rows = era_costs(source.m1_bars(_utc(args.start), min(_utc(args.end), sealed)), m15,
@@ -140,6 +153,7 @@ def main() -> None:
         s.add_argument("--start", type=date.fromisoformat, required=True)
         s.add_argument("--end", type=date.fromisoformat, required=True)
         s.add_argument("--cache", type=Path, default=CACHE)
+        s.add_argument("--symbol", choices=sorted(SOURCES), default="XAUUSD")
     f.add_argument("--interval", type=float, default=1.0)
     f.add_argument("--min-free-gb", type=float, default=3.0)
     i.add_argument("--db", type=Path, required=True)
