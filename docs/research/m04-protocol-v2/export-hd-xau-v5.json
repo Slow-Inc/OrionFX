@@ -165,7 +165,7 @@
    "labelled": 3248
   }
  },
- "command": "scripts/walkforward.py export --version hd-xau-v5 --start 2010-01-01 --end 2023-11-28 --horizon-bars 12 --k 5.5 --train-days 1095 --test-days 182 --dataset-id xau-m15-h1x12-k550 --dataset-version 1",
+ "command": "pipeline: scripts/histdata_import.py fetch --start-year 2009 --end-year 2023 --cache /content/histdata; scripts/histdata_import.py import --db /content/wf6.db --version hd-xau-v5 --cache /content/histdata; scripts/walkforward.py backfill --db /content/wf6.db --version hd-xau-v5 --start 2009-01-01 --end 2023-11-28 --horizon-bars 12 --step-days 30; scripts/walkforward.py export --db /content/wf6.db --version hd-xau-v5 --start 2010-01-01 --end 2023-11-28 --horizon-bars 12 --k 5.5 --train-days 1095 --test-days 182 --dataset-id xau-m15-h1x12-k550 --dataset-version 1 --out /content/out/v2.jsonl",
  "rows_by_data_source": {
   "histdata-xauusd-eudst": 315615
  },

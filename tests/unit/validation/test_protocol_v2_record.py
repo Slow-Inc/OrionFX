@@ -21,9 +21,10 @@ CALC = RESEARCH / "2026-11-29-m04-protocol-v2-calc.py"
 COUNTED_EXPORT = "e8cc4ed499935acc59bf1bb7507ba857a32c9346c858a8ed66e6c74d15c96442"
 
 
-ERRATA: dict[str, str] = {}
+ERRATA: dict[str, tuple[str, str]] = {}
 """Pinned files allowed to differ from their frozen pin after the hash (protocol v2 §5):
-path -> the erratum on #132 that logs the change. Empty until an allowed change lands."""
+path -> (the erratum on #132 that logs the change, the approved new sha256). A later drift
+of the same file fails again. Empty until an allowed change lands."""
 
 
 def test_every_pinned_file_matches_its_frozen_pin_or_has_an_erratum() -> None:
@@ -31,7 +32,8 @@ def test_every_pinned_file_matches_its_frozen_pin_or_has_an_erratum() -> None:
     root = Path(__file__).parents[3]
     drift = sorted(p for p, digest in pins.items()
                    if hashlib.sha256((root / p).read_bytes()).hexdigest() != digest
-                   and p not in ERRATA)  # fmt: skip
+                   and hashlib.sha256((root / p).read_bytes()).hexdigest()
+                   != ERRATA.get(p, ("", ""))[1])  # fmt: skip
     assert not drift, f"pinned files changed with no erratum: {drift}"
 
 
@@ -47,7 +49,8 @@ def test_the_calc_uses_the_committed_n_eff_measurement() -> None:
     b0 = measured["arms"]["B0"]
     assert measured["export_sha256"] == COUNTED_EXPORT
     ns = runpy.run_path(str(CALC), run_name="protocol_v2_calc")
-    assert ns["N_EFF_WINDOW"] == int(b0["median"]) and ns["N_EFF_POOLED"] == b0["pooled"]
+    assert b0["median"] == 226.5 and ns["N_EFF_WINDOW"] == 226  # the calc rounds 226.5 down
+    assert ns["N_EFF_POOLED"] == b0["pooled"]
     assert b0["pooled"] == sum(b0["n_eff"].values()) and b0["thin"] == ["19"]
     for arm in measured["arms"].values():
         assert arm["median"] == median(arm["n_eff"].values())

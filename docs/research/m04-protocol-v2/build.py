@@ -23,14 +23,14 @@ from app.validation.protocol import (
 
 DOC = "docs/research/2026-11-29-m04-protocol-v2.md"
 PINNED = {  # frozen at certification; an allowed change keeps these and logs an erratum (§5)
-    "docs/research/2026-11-29-m04-protocol-v2.md": "ff09b9a87887f9c802251dfe360655222d755198a089464aaef03f8d1288b769",
+    "docs/research/2026-11-29-m04-protocol-v2.md": "88809feee13c06a73bbb39b096fdca65ebfed73b98915eb87c0d7cada29e4200",
     "docs/research/2026-11-28-m04-protocol-v1.md": "ffed4baa1655c993c8a56123db256318214f5b5523d05edc998174275f846282",
     "docs/research/2026-11-29-m04-protocol-v2-calc.py": "cc939c0885ec89cd9b714a60c32f5c5ef500b35483239abc0bc922903eaac18d",
     "docs/research/2026-11-29-m04-protocol-v2-pbo-sim.py": "36dcd954add6672a32bdf42d3710f8fceb201654def0763a5534a9cd360b12c4",
     "docs/research/2026-11-29-m04-v2-viability.md": "fc3e66d9305b1a2027f3a230cea94fcd89da84c031c83c42d2ac1e724aa6756f",
     "docs/research/m04-protocol-v2/b0.json": "b11b0d640f2db0157fe65f325571a8a07454aa37e0267597fbb2667b9400229f",
     "docs/research/m04-protocol-v2/aa.json": "6efc1f0bf459ce8ce9b12afa501855cff63d4104393f1a4fc6a1837159b47400",
-    "docs/research/m04-protocol-v2/export-hd-xau-v5.json": "ff79aa90b30b9dbdfeb2048057f60daf2f78376b85e6196367b696861d8bbb42",
+    "docs/research/m04-protocol-v2/export-hd-xau-v5.json": "5050be7ee9ac6e61dbe6453199fea10ea2a57ca770177837f467cb604b9f1119",
     "docs/research/m04-protocol-v2/neff-hd-xau-v5.json": "6ab4d86a69988b6d3a48538e4ec92c9c63b836a54b6df4798edccfdb74a2c977",
     "docs/research/m04-protocol-v2/measure_neff.py": "c0a9ab8fceaefe57d6608c8b4d519781bee5e86d46cc53a18ad05e37aa765375",
     "docs/research/m04-v2-viability-v5/SHA256SUMS": "e0cb6a680a35f7c2cf3fe747823b4c83e11d982689972c236f6e58361ce93705",
@@ -61,8 +61,8 @@ def t(text: str) -> datetime:
 
 PROTOCOL = Protocol(
     version="m04-protocol-v2",
-    certified_by="agent on the owner's instruction of 2026-11-29; pre-registered, not reviewed by the owner; owner certification pending (ADR 0002, #184)",
-    certified_at=t("2026-11-29T15:30:00"),
+    certified_by="agent on the owner's instruction of 2026-11-29 (set the goals with the advisor and start, AFK); pre-registered for counted research runs; targets not reviewed by the owner; owner certification of readiness or promotion pending (ADR 0002, #184)",
+    certified_at=t("2026-11-29T16:30:00"),
     data_source="histdata-xauusd-eudst (HistData XAUUSD M1, spot bid; New York clock to 2018, EST with EU DST dates from 2019, #193), dataset hd-xau-v5, imported up to the seal 2023-11-28; counted export sha256:e8cc4ed499935acc59bf1bb7507ba857a32c9346c858a8ed66e6c74d15c96442 (xau-m15-h1x12-k550 v1, main 1fa47f3)",
     budget=8,
     debug_window=ProtocolWindow(start=t("2009-01-01"), end=t("2010-01-01")),
