@@ -5,8 +5,9 @@ Run: `python docs/research/2026-11-29-m04-protocol-v2-calc.py`. It prints:
    the direction leg's (rows that resolved UP or DOWN).
 2. The per-window Brier-skill spread at that n_eff, for an overfit-noise model with no
    skill and for a modestly skilled one, which sets the per-window floor of gate G1.
-3. The direction leg's power and the break-even hit rate, and the independent labels
-   in one rolling 3-year train window.
+3. The direction leg's power and the break-even hit rate; the independent labels in one
+   rolling 3-year train window; G1a's sign-test power for a direction-only model; G1b's
+   power for a selective trader; and the holdout's trade cap.
 4. MinTRL trade counts at the DSR benchmark for N in {1, 4, 8}, which sets what the
    30-month holdout can and cannot confirm.
 """
@@ -25,7 +26,8 @@ LABELLED = 0.635
 THINNED_PER_DAY = 2
 """One row per 12-hour horizon: two per session day."""
 WINDOWS = 20
-"""Scored windows: about 21 six-month test folds from 2013 to 2023-11, minus the last."""
+"""Scored windows: 21 six-month test folds from 2013 to 2023-06; the first fold's window is
+only a calibration slice, so 20 are scored."""
 
 
 def n_eff() -> tuple[int, int]:
@@ -72,6 +74,40 @@ def break_even_hit(cost_d: float, flat: float) -> float:
     return (1 - flat + cost_d) / 2 / (1 - flat)
 
 
+def direction_window_skill(rng: np.random.Generator, n: int, hit: float) -> float:
+    """3-class Brier skill of one window for a model with direction skill only: FLAT at
+    the prior, and the side it favours right with probability `hit` on resolved rows."""
+    side = rng.random(n) < 0.5  # which way the model leans
+    f = PRIOR[2]
+    pu = np.where(side, hit, 1 - hit) * (1 - f)
+    model = np.stack([pu, (1 - f) - pu, np.full(n, f)], 1)
+    u = rng.random(n)
+    y = np.where(u < f, 2, np.where(rng.random(n) < model[:, 0] / (1 - f), 0, 1))
+    onehot = np.eye(3)[y]
+    return float(1 - ((model - onehot) ** 2).sum(1).mean() / ((PRIOR - onehot) ** 2).sum(1).mean())
+
+
+def sign_test_power(rng: np.random.Generator, n: int, hit: float, k_f: int = 15,
+                    trials: int = 1000) -> float:  # fmt: skip
+    """P(at least k_F of WINDOWS windows have positive skill) for that model."""
+    wins = [sum(direction_window_skill(rng, n, hit) > 0 for _ in range(WINDOWS))
+            for _ in range(trials)]  # fmt: skip
+    return float(np.mean(np.asarray(wins) >= k_f))
+
+
+def selective_power(rng: np.random.Generator, n: int, share: float, hit: float,
+                    trials: int = 1000) -> float:  # fmt: skip
+    """G1b power when only `share` of resolved rows carry a direction edge (`hit`) and the
+    rest sit at 0.5: a selective trader."""
+    passed = 0
+    for _ in range(trials):
+        q = np.where(rng.random(n) < share, hit, 0.5)
+        y = (rng.random(n) < q).astype(np.float64)
+        gain = (0.5 - y) ** 2 - (q - y) ** 2
+        passed += gain.mean() - 1.645 * gain.std(ddof=1) / math.sqrt(n) > 0
+    return passed / trials
+
+
 def main() -> None:
     per_window, pooled = n_eff()
     print(f"n_eff: {per_window} per window, {pooled} pooled over {WINDOWS} windows")
@@ -94,6 +130,15 @@ def main() -> None:
     print(f"break-even conditional hit on traded rows at cost/d 0.095, FLAT 49%:"
           f" {break_even_hit(0.095, 0.49):.3f}")  # fmt: skip
     print(f"independent labels per 3-year rolling train: about {3 * 252 * 2 * LABELLED:.0f}")
+    for hit in (0.56, 0.59):
+        print(f"G1a sign test (15 of {WINDOWS}) for a direction-only model at hit {hit:.2f}:"
+              f" power {sign_test_power(rng, per_window, hit):.2f}")  # fmt: skip
+    for share, hit in ((0.2, 0.60), (0.1, 0.62)):
+        print(f"G1b for a selective model ({share:.0%} of rows at hit {hit:.2f}):"
+              f" power {selective_power(rng, n_dir, share, hit):.2f}")  # fmt: skip
+    cap = 2 * 630
+    print(f"holdout trade cap: about {cap}; per-trade SR needed at N=8:"
+          f" {(expected_max(8) + 1.645 + 0.842) / math.sqrt(cap):.3f}")  # fmt: skip
     for n in (1, 4, 8):
         print(f"N={n}: " + ", ".join(f"SR {sr}: {min_trades(n, sr):.0f}"
                                      for sr in (0.07, 0.10, 0.15, 0.20)))  # fmt: skip
