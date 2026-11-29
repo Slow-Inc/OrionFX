@@ -239,3 +239,13 @@ def test_regression_209_a_break_free_schedule_leaves_the_metals_schedules_unchan
         SessionSchedule("bad", "America/New_York", time(17), time(17))
     # with no daily break the week reopens at the same clock time it closes
     SessionSchedule("ok", "America/New_York", time(17), time(17), daily_break=False)
+    with pytest.raises(ValueError, match="must not be after"):
+        SessionSchedule("bad", "America/New_York", time(18), time(17), daily_break=False)
+
+
+def test_regression_209_fx_steps_over_the_weekend_only() -> None:
+    """From the last Friday slot (16:55 New York, EST) the next slot is Sunday 17:00."""
+    fri_last = datetime(2026, 1, 9, 21, 55, tzinfo=UTC)
+    assert FX_NY_1700.next_open_slot(fri_last, M5) == datetime(2026, 1, 11, 22, tzinfo=UTC)
+    wed_break = datetime(2026, 1, 7, 21, 55, tzinfo=UTC)  # no daily break: the next minute
+    assert FX_NY_1700.next_open_slot(wed_break, M5) == wed_break + M5

@@ -405,6 +405,7 @@ def test_regression_209_every_real_market_key_is_sealed_and_has_a_symbol() -> No
     for key in SOURCE_SYMBOLS:
         assert key in SEALED_FROM and key in SOURCE_SCHEDULES, key
     assert SOURCE_SYMBOLS.keys() >= DATA_ONLY_SOURCES
+    assert set(SEALED_FROM) <= set(SOURCE_SYMBOLS)  # every sealed feed has a symbol
 
 
 def _symbol_day(symbol: str, day: date, closed: tuple[int, int] | None) -> dict[str, bytes]:
@@ -439,8 +440,10 @@ def test_regression_209_a_cross_market_day_imports_and_fits_its_schedule(
                             data_source=data_source, symbol=symbol,
                             dataset_version=f"duka-{symbol}-v1", start=start,
                             end=start + timedelta(days=1), clock=lambda: LATER)  # fmt: skip
-    assert report.fits
+    assert report.fits and not report.issues
     assert all(report.unexpected_gaps(tf) == 0 for tf in Timeframe)
+    stored = sum(c.audits[Timeframe.H1].bars for c in report.chunks)
+    assert stored == (23 if closed else 24)  # the whole day, less the break hour
 
 
 def test_regression_207_the_key_alone_refuses_a_symbol_it_does_not_carry(

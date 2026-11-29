@@ -51,9 +51,11 @@ class SessionSchedule:
     schedule_id: str
     tz: str
     daily_close: time
-    """Local time the daily break starts (Monday to Thursday) and the week ends (Friday)."""
+    """Local time the daily break starts (Monday to Thursday) and the week ends (Friday).
+    With no daily break, only the Friday close."""
     daily_reopen: time
-    """Local time the market reopens after the daily break, and on Sunday."""
+    """Local time the market reopens after the daily break, and on Sunday. With no daily
+    break, only the Sunday reopen."""
     daily_break: bool = True
     """False for a market open Monday to Thursday all day (24-hour FX, #209): it closes only
     from the Friday `daily_close` to the Sunday `daily_reopen`, which may then be equal."""
@@ -121,8 +123,8 @@ FX_NY_1700 = SessionSchedule(
     daily_break=False,
 )
 """[PROPOSED] 24-hour FX, Sunday 17:00 to Friday 17:00 New York. Checked on Dukascopy EURUSD
-(#209): every minute of 2012-03-14 traded; Sunday opened at 17:00 New York on 2022-01-16
-and 2022-06-19; Friday 2022-01-14 last traded at 16:59 New York."""
+(the probe is recorded on #209): every minute of 2012-03-14 traded; Sunday opened at 17:00
+New York on 2022-01-16 and 2022-06-19; Friday 2022-01-14 last traded at 16:59 New York."""
 
 CME_GLOBEX_GC = SessionSchedule(
     schedule_id="cme-globex-gc-et",
