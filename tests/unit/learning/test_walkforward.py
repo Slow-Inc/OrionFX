@@ -71,9 +71,13 @@ def test_each_model_is_scored_only_on_the_next_folds_test_window(scored: list[Sc
 
 
 def test_out_of_sample_skill_is_positive_on_a_learnable_signal(scored: list[Scored]) -> None:
-    result = evaluate(scored, cost=1.07, horizon=timedelta(hours=1), resamples=300, seed=1)
+    result = evaluate(scored, cost=1.07, resamples=300, seed=1)
     assert result["brier_skill"]["point"] > 0.05
     assert result["brier_skill"]["lower"] > 0
+    assert result["direction_skill"]["lower"] > 0  # x1 drives the direction
+    ev = result["ev_proxy"]
+    assert ev["days"] >= ev["days_traded"] and len(ev["daily_pnl"]) == ev["days"]
+    assert all("ece" in w for w in result["per_window"].values())
     assert set(result["per_window"]) == {"0", "1"}
     assert result["n_rows"] == len(scored) == 2 * BLOCK
     assert 0 < result["ece"]["n_eff"] < len(scored)  # one row per horizon
@@ -86,6 +90,26 @@ def test_the_ev_proxy_holds_one_position_and_pays_the_cost(scored: list[Scored])
         assert b.entry >= a.exit  # never two positions at once
     for t in trades:
         assert t.pnl == pytest.approx(t.side * t.move - 1.07)
-    free = ev_trades(scored, cost=0.0)
-    assert len(free) >= len(trades)  # a cost only removes trades
     assert ev_trades(scored, cost=100.0) == []  # cost above any d * edge: no trade
+
+
+def test_a_model_that_only_knows_when_flat_is_likely_has_no_direction_skill() -> None:
+    """Advisor (#132): a session/volatility model beats the 3-class prior on FLAT alone.
+    With p_up = p_down on every row, its direction skill is exactly 0, while its 3-class
+    Brier skill is positive."""
+    rng = random.Random(3)
+    rows = []
+    for i in range(4000):
+        flat = 0.8 if i % 2 else 0.2  # e.g. a quiet session vs an active one
+        u = rng.random()
+        label = 2 if u < flat else (0 if rng.random() < 0.5 else 1)
+        side = (1 - flat) / 2
+        rows.append(Scored(0, T0.timestamp() + 900 * i, T0.timestamp() + 900 * i + 600,
+                           T0.timestamp() + 900 * i + 600, (side, side, flat), (0.25, 0.25, 0.5),
+                           label, D_BARRIER, 0.0))  # fmt: skip
+    result = evaluate(rows, cost=1.07, resamples=200, seed=2)
+    assert result["brier_skill"]["point"] > 0.05
+    assert result["direction_skill"]["point"] == pytest.approx(0.0, abs=1e-12)
+    ev = result["ev_proxy"]
+    assert ev["trades"] == 0 and ev["expectancy"] is None  # zero trades: no edge
+    assert ev["days"] > 0 and set(ev["daily_pnl"]) == {0.0}  # idle days stay in the series

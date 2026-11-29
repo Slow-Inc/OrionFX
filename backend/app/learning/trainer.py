@@ -145,13 +145,16 @@ class Examples:
     """The barrier distance d (NaN when the row does not carry it)."""
     move: NDArray[np.float64]
     """The bid move to the exit: +d, -d or the FLAT drift (NaN when not carried)."""
+    window_end: NDArray[np.float64]
+    """The label's `ends_at` (the N-th slot's close), epoch seconds; its `available_at`
+    when the row does not carry it."""
 
     def __len__(self) -> int:
         return len(self.y)
 
     def take(self, mask: NDArray[np.bool_]) -> "Examples":
         return Examples(self.x[mask], self.y[mask], self.start[mask], self.end[mask],
-                        self.distance[mask], self.move[mask])  # fmt: skip
+                        self.distance[mask], self.move[mask], self.window_end[mask])  # fmt: skip
 
 
 def _epoch(iso: str) -> float:
@@ -175,7 +178,7 @@ def examples(
 ) -> Examples:
     """The rows of `part` (see `_in_part`) with every feature and a barrier label; refuses
     rows of another feature schema or label version."""
-    xs, ys, starts, ends, dists, moves = [], [], [], [], [], []
+    xs, ys, starts, ends, dists, moves, windows = [], [], [], [], [], [], []
     for r in rows:
         if not _in_part(r, part, fold):
             continue
@@ -192,13 +195,15 @@ def examples(
         ys.append(adapter.CLASSES.index(label["outcome"]))
         starts.append(_epoch(r["as_of"]))
         ends.append(_epoch(label["available_at"]))
+        windows.append(_epoch(label.get("ends_at") or label["available_at"]))
         dists.append(float(label.get("distance") or "nan"))
         moves.append(float(label.get("move") or "nan"))
     order = np.argsort(np.asarray(starts), kind="stable")
     return Examples(np.asarray(xs, dtype=np.float64).reshape(len(ys), len(config.features))[order],
                     np.asarray(ys, dtype=np.int64)[order], np.asarray(starts)[order],
                     np.asarray(ends)[order], np.asarray(dists, dtype=np.float64)[order],
-                    np.asarray(moves, dtype=np.float64)[order])  # fmt: skip
+                    np.asarray(moves, dtype=np.float64)[order],
+                    np.asarray(windows, dtype=np.float64)[order])  # fmt: skip
 
 
 def uniqueness(start: NDArray[np.float64], end: NDArray[np.float64]) -> NDArray[np.float64]:

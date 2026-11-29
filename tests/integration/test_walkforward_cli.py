@@ -63,10 +63,11 @@ def test_backfill_export_and_evaluate_run_end_to_end(
         "early_stopping_rounds": 5, "lambda_l2": 1.0}), encoding="utf-8")  # fmt: skip
     result_path = tmp_path / "res.json"
     _cli(monkeypatch, "evaluate", "--rows", str(out), "--config", str(config), "--out",
-         str(result_path), "--resamples", "50")  # fmt: skip
+         str(result_path), "--resamples", "50", "--debug")  # fmt: skip
     result = json.loads(result_path.read_text(encoding="utf-8"))
     assert result["n_rows"] > 0 and len(result["per_window"]) >= 2
     assert result["ev_proxy"]["cost"] == pytest.approx(1.07)
+    assert len(result["rows_sha256"]) == 64
 
 
 def test_a_backfill_past_the_seal_is_refused(

@@ -5,38 +5,44 @@ k's model is trained on fold k's train window and temperature-calibrated on fold
 window (`trainer.train`), so that window is in-sample for it. Its out-of-sample rows are
 fold k+1's test window: it starts where fold k's ends, and model k never read it (each
 window keeps only rows whose label ends inside it). So each model is scored one test
-length after its calibration slice, as a model kept in service that long would be. F
-folds give F-1 scored windows; the last fold's model has no next window. Days are UTC
-days, not the backtest's session days (#131), for the bootstrap blocks and daily P&L.
+length after its calibration slice, as a model kept in service that long would be. Only
+consecutive folds are paired. Days are UTC days, not the backtest's session days (#131).
 
-**Model metrics** (protocol G1/G2), on the pooled scored rows:
-- Brier skill against the scoring model's train-split class prior, with a one-sided day
-  block bootstrap lower bound (`claimstats.brier_skill_ci`), and per scored window;
-- class-wise ECE_sweep on the non-overlapping thinned sample (one row per label horizon
-  from each window's first row) against its consistency-resampling noise floor.
+**Model statistics** (protocol v2 G1/G2):
+- Brier skill against the scoring model's train-split class prior, pooled (one-sided day
+  block bootstrap LB) and per scored window;
+- **direction skill**: on rows that resolved UP or DOWN, the binary Brier skill of
+  p_up / (p_up + p_down) against the train prior's UP share. A model that only knows when
+  FLAT is likely (session, volatility) has none;
+- class-wise ECE_sweep on the thinned sample (one row per label window, advanced by the
+  label's `ends_at`) against its consistency noise floor, pooled and per window.
 
-**Ranking proxy** (the pre-registered EV rule, protocol §8.2): the M05 EV of the tb label
-at stressed cost, EV_side = d * (p_side - p_opp) - cost. Enter the better side when its EV
-is positive, hold at most one position, exit when the label resolves (its `available_at`)
-with P&L side * move - cost, move being +d, -d or the FLAT drift. Daily P&L is summed by
-exit day. A proxy only: the real exits are replayed by the system backtest (#131).
+**Ranking proxy** (protocol §5): the EV of the tb label at stressed cost, EV_side = d *
+(p_side - p_opp) - cost. Enter the better side when EV > 0, hold one position at a time,
+exit at the label's resolution with P&L side * move - cost (move: +d, -d or the FLAT drift).
+The daily P&L series covers every UTC day that has a scored row, zero on days without an
+exit, so its mean and its block-bootstrap bound are not inflated by idle days dropping out.
+A proxy only: the real exits are replayed by the system backtest (#131).
 
-Offline evaluation of development data: it never reads the holdout (`split` "holdout"
-rows are in no fold).
+Development data only: holdout rows are in no fold, so nothing here reads them.
 """
 
 import itertools
+import statistics
 from collections import defaultdict
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 
 from app.learning.evaluation import brier
 from app.learning.trainer import LightGBMConfig, examples, train
 from app.prediction.adapters import lightgbm_native as adapter
 from app.validation.claimstats import (
+    Interval,
+    bootstrap_ci,
     brier_skill_ci,
     ece_noise_floor_consistency,
     ece_sweep,
@@ -45,6 +51,7 @@ from app.validation.claimstats import (
 
 UP, DOWN = adapter.CLASSES.index("UP"), adapter.CLASSES.index("DOWN")
 BLOCK_DAYS = 5
+DAY = 86400
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +61,8 @@ class Scored:
     """Epoch seconds."""
     exit: float
     """The label's available_at, epoch seconds."""
+    window_end: float
+    """The label's ends_at, epoch seconds."""
     probs: tuple[float, float, float]
     prior: tuple[float, float, float]
     label: int
@@ -68,6 +77,7 @@ class Trade:
     side: int
     """+1 long, -1 short."""
     move: float
+    distance: float
     pnl: float
 
 
@@ -80,8 +90,9 @@ def score(
 ) -> list[Scored]:
     """Train fold k, score it on fold k+1's test window, for every consecutive pair."""
     out: list[Scored] = []
-    folds = _test_folds(rows)
-    for k, nxt in itertools.pairwise(folds):
+    for k, nxt in itertools.pairwise(_test_folds(rows)):
+        if nxt != k + 1:
+            continue  # a missing fold: never score a model two windows ahead
         model = train(rows, config, fold=k, dataset_ref=dataset_ref, code_commit=code_commit)
         ex = examples(rows, config, "validation", fold=nxt)
         if not len(ex):
@@ -90,8 +101,9 @@ def score(
         p0, p1, p2 = (float(v) for v in model.train_prior)
         for i in range(len(ex)):
             row = (float(probs[i, 0]), float(probs[i, 1]), float(probs[i, 2]))
-            out.append(Scored(k, float(ex.start[i]), float(ex.end[i]), row, (p0, p1, p2),
-                              int(ex.y[i]), float(ex.distance[i]), float(ex.move[i])))  # fmt: skip
+            out.append(Scored(k, float(ex.start[i]), float(ex.end[i]), float(ex.window_end[i]),
+                              row, (p0, p1, p2), int(ex.y[i]), float(ex.distance[i]),
+                              float(ex.move[i])))  # fmt: skip
     return out
 
 
@@ -106,19 +118,15 @@ def ev_trades(scored: list[Scored], *, cost: float) -> list[Trade]:
         side = 1 if edge > 0 else -1
         if s.distance * abs(edge) - cost <= 0:
             continue
-        trades.append(Trade(s.as_of, s.exit, side, s.move, side * s.move - cost))
+        trades.append(Trade(s.as_of, s.exit, side, s.move, s.distance, side * s.move - cost))
         free_at = s.exit
     return trades
 
 
-def _day(epoch: float) -> str:
-    return datetime.fromtimestamp(epoch, tz=UTC).date().isoformat()
-
-
-def _thinned(scored: list[Scored], horizon: timedelta) -> list[Scored]:
-    """One row per label horizon from each scored window's first row."""
+def _thinned(scored: list[Scored]) -> list[Scored]:
+    """Non-overlapping rows: from each window's first row, the next row starting at or
+    after the kept row's label window end."""
     keep: list[Scored] = []
-    step = horizon.total_seconds()
     by_window: dict[int, list[Scored]] = defaultdict(list)
     for s in scored:
         by_window[s.model_fold].append(s)
@@ -127,77 +135,109 @@ def _thinned(scored: list[Scored], horizon: timedelta) -> list[Scored]:
         for s in sorted(rows, key=lambda s: s.as_of):
             if s.as_of >= nxt:
                 keep.append(s)
-                nxt = s.as_of + step
+                nxt = s.window_end
     return keep
+
+
+def _bound(i: Interval) -> dict[str, float]:
+    return {"point": i.point, "lower": i.low}
+
+
+def _skill_ci(model: NDArray[np.float64], ref: NDArray[np.float64], day: NDArray[np.float64],
+              *, resamples: int, seed: int) -> Interval:  # fmt: skip
+    units = [(float(model[day == d].sum()), float(ref[day == d].sum())) for d in np.unique(day)]
+    return brier_skill_ci(units, block=BLOCK_DAYS, resamples=resamples, seed=seed,
+                          one_sided=True)  # fmt: skip
+
+
+def _ece(rows: list[Scored], *, floor_resamples: int, seed: int) -> dict[str, float | int]:
+    probs = [list(s.probs) for s in rows]
+    floor = ece_noise_floor_consistency(probs, n_resamples=floor_resamples, seed=seed)
+    return {"n_eff": len(rows), "ece_sweep": ece_sweep(probs, [s.label for s in rows]),
+            "noise_q50": floor.q50}  # fmt: skip
 
 
 def evaluate(
     scored: list[Scored],
     *,
     cost: float,
-    horizon: timedelta,
     resamples: int,
     seed: int,
     floor_resamples: int = 300,
 ) -> dict[str, Any]:
     """The protocol's walk-forward statistics for one config, JSON-ready. `resamples` is
-    for the bootstrap bounds; `floor_resamples` for the ECE noise floor, of which only the
-    median is reported."""
+    for the bootstrap bounds; `floor_resamples` for each ECE noise floor (median only)."""
     if not scored:
         raise ValueError("nothing was scored")
     p = np.asarray([s.probs for s in scored])
     base = np.asarray([s.prior for s in scored])
     y = np.asarray([s.label for s in scored], dtype=np.int64)
     fold = np.asarray([s.model_fold for s in scored])
-    day = np.asarray([s.as_of for s in scored]) // 86400  # UTC days
-    per_row = ((p - np.eye(3)[y]) ** 2).sum(axis=1)
-    per_row_base = ((base - np.eye(3)[y]) ** 2).sum(axis=1)
-    units = [(float(per_row[day == d].sum()), float(per_row_base[day == d].sum()))
-             for d in np.unique(day)]  # fmt: skip
-    skill = brier_skill_ci(units, block=BLOCK_DAYS, resamples=resamples, seed=seed,
-                           one_sided=True)  # fmt: skip
-    per_window = {}
+    day = np.asarray([s.as_of for s in scored]) // DAY
+    onehot = np.eye(3)[y]
+    per_row = ((p - onehot) ** 2).sum(axis=1)
+    per_row_base = ((base - onehot) ** 2).sum(axis=1)
+    hit = (y == UP) | (y == DOWN)
+    q = p[:, UP] / np.maximum(p[:, UP] + p[:, DOWN], 1e-12)
+    q0 = base[:, UP] / np.maximum(base[:, UP] + base[:, DOWN], 1e-12)
+    up = (y == UP).astype(np.float64)
+    dir_row, dir_base = (q - up) ** 2, (q0 - up) ** 2
+    thin = _thinned(scored)
+    per_window: dict[str, Any] = {}
     for k in np.unique(fold):
-        mask = fold == k
-        b, b0 = brier(p[mask], y[mask]), brier(base[mask], y[mask])
-        per_window[str(int(k))] = {"rows": int(mask.sum()), "brier": b, "brier_prior": b0,
-                                   "skill": 1 - b / b0 if b0 else float("nan")}  # fmt: skip
-    thin = _thinned(scored, horizon)
-    thin_p = [list(s.probs) for s in thin]
-    floor = ece_noise_floor_consistency(thin_p, n_resamples=floor_resamples, seed=seed)
+        m, mh = fold == k, (fold == k) & hit
+        b, b0 = brier(p[m], y[m]), brier(base[m], y[m])
+        d, d0 = float(dir_row[mh].mean()), float(dir_base[mh].mean())
+        per_window[str(int(k))] = {
+            "rows": int(m.sum()), "brier": b, "brier_prior": b0,
+            "skill": 1 - b / b0 if b0 else float("nan"),
+            "direction_rows": int(mh.sum()), "direction_skill": 1 - d / d0 if d0 else float("nan"),
+            "ece": _ece([s for s in thin if s.model_fold == k], floor_resamples=floor_resamples,
+                        seed=seed),
+        }  # fmt: skip
     trades = ev_trades(scored, cost=cost)
-    daily: dict[str, float] = defaultdict(float)
-    for t in trades:
-        daily[_day(t.exit)] += t.pnl
-    pnl = [daily[d] for d in sorted(daily)]
-    expectancy = (
-        mean_ci([t.pnl for t in trades], block=1, resamples=resamples, seed=seed, one_sided=True)
-        if trades
-        else None
-    )
     return {
         "n_rows": len(scored),
-        "brier_skill": {"point": skill.point, "lower": skill.low},
+        "brier_skill": _bound(_skill_ci(per_row, per_row_base, day, resamples=resamples,
+                                        seed=seed)),
+        "direction_skill": {"rows": int(hit.sum()), **_bound(_skill_ci(
+            dir_row[hit], dir_base[hit], day[hit], resamples=resamples, seed=seed))},
         "per_window": per_window,
-        "ece": {
-            "n_eff": len(thin),
-            "ece_sweep": ece_sweep(thin_p, [s.label for s in thin]),
-            "noise_q50": floor.q50,
-        },
-        "ev_proxy": {
-            "cost": cost,
-            "trades": len(trades),
-            "days_traded": len(pnl),
-            "expectancy": None if expectancy is None else expectancy.point,
-            "expectancy_lower": None if expectancy is None else expectancy.low,
-            "daily_pnl_mean": float(np.mean(pnl)) if pnl else None,
-            "trades_per_year": _per_year(trades),
-        },
-    }
+        "ece": _ece(thin, floor_resamples=floor_resamples, seed=seed),
+        "ev_proxy": _ev_proxy(trades, np.unique(day), cost=cost, resamples=resamples, seed=seed),
+    }  # fmt: skip
+
+
+def _ev_proxy(trades: list[Trade], days: NDArray[np.float64], *, cost: float, resamples: int,
+              seed: int) -> dict[str, Any]:  # fmt: skip
+    """Zero trades is no edge: expectancy and its bound are None, and the daily series is
+    all zero."""
+    pnl_by_day: dict[float, float] = defaultdict(float)
+    for t in trades:
+        pnl_by_day[t.exit // DAY] += t.pnl
+    series = [pnl_by_day.get(float(d), 0.0) for d in days]
+    out: dict[str, Any] = {
+        "cost": cost, "trades": len(trades), "days": len(series),
+        "days_traded": sum(1 for x in series if x != 0.0),
+        "daily_pnl": series,
+        "daily_pnl_mean": _bound(mean_ci(series, block=BLOCK_DAYS, resamples=resamples,
+                                         seed=seed, one_sided=True)),
+        "expectancy": None, "edge_in_d": None, "cost_in_d": None,
+        "trades_per_year": _per_year(trades),
+        "trade_list": [asdict(t) for t in trades],
+    }  # fmt: skip
+    if trades:
+        out["expectancy"] = statistics.fmean(t.pnl for t in trades)
+        # G2(c): the realised edge in units of d against cost/d, on traded rows
+        out["edge_in_d"] = _bound(bootstrap_ci(
+            [t.side * t.move / t.distance for t in trades], statistics.fmean, block=1,
+            resamples=resamples, seed=seed, one_sided=True))  # fmt: skip
+        out["cost_in_d"] = statistics.fmean(cost / t.distance for t in trades)
+    return out
 
 
 def _per_year(trades: list[Trade]) -> dict[str, int]:
     out: dict[str, int] = defaultdict(int)
     for t in trades:
-        out[_day(t.entry)[:4]] += 1
+        out[str(datetime.fromtimestamp(t.entry, tz=UTC).year)] += 1
     return dict(sorted(out.items()))

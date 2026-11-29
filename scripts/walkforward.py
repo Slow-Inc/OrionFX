@@ -22,6 +22,7 @@ Development data only: every window must end by `SEALED_FROM` (refused otherwise
 """
 
 import argparse
+import hashlib
 import json
 import sqlite3
 import sys
@@ -37,6 +38,7 @@ from app.learning.export import export_dataset
 from app.learning.trainer import LightGBMConfig
 from app.learning.walkforward import evaluate, score
 from app.market_data.features import DEFAULT_TECHNIQUES
+from app.market_data.sources import SourceRegistry, require_unsealed
 from app.market_data.store import CandleStore
 from app.runtime.market_recorder import MarketRecorder
 from app.storage.db import connect, migrate
@@ -88,6 +90,8 @@ def _newest(conn: sqlite3.Connection, version: str, now: datetime) -> tuple[str 
 def backfill(args: argparse.Namespace) -> None:
     conn = connect(args.db)
     migrate(conn)
+    # refuse a window past the seal up front, before any pass commits (#178)
+    require_unsealed(SourceRegistry(conn).source_of(args.version), args.end, start=args.start)
     clock = _Clock(min(args.start + timedelta(days=args.step_days), args.end))
     recorder = MarketRecorder(
         conn, candles=CandleStore(conn, dataset_version=args.version), symbol=SYMBOL,
@@ -126,15 +130,18 @@ def export(args: argparse.Namespace) -> None:
 
 
 def run_evaluate(args: argparse.Namespace) -> None:
+    if not args.debug and "unpinned" in (args.dataset_ref, args.commit):
+        sys.exit("a counted run pins --dataset-ref and --commit (or pass --debug)")
     config = LightGBMConfig.model_validate_json(args.config.read_text(encoding="utf-8"))
-    rows = [json.loads(line) for line in args.rows.read_text(encoding="utf-8").splitlines()]
+    data = args.rows.read_bytes()
+    rows = [json.loads(line) for line in data.decode("utf-8").splitlines()]
     t0 = time.perf_counter()
     scored = score(rows, config, dataset_ref=args.dataset_ref, code_commit=args.commit)
-    horizon = Horizon(config.horizon, config.horizon_bars).length
-    result = evaluate(scored, cost=float(STRESSED_COST.total), horizon=horizon,
-                      resamples=args.resamples, seed=args.seed,
-                      floor_resamples=args.floor_resamples)  # fmt: skip
+    result = evaluate(scored, cost=float(STRESSED_COST.total), resamples=args.resamples,
+                      seed=args.seed, floor_resamples=args.floor_resamples)  # fmt: skip
     result["config"] = config.as_json
+    result["rows_sha256"] = hashlib.sha256(data).hexdigest()
+    result["dataset_ref"], result["commit"] = args.dataset_ref, args.commit
     result["seconds"] = round(time.perf_counter() - t0, 1)
     args.out.write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
     print(json.dumps({k: result[k] for k in ("n_rows", "brier_skill", "ece", "ev_proxy")},
@@ -168,9 +175,10 @@ def main() -> None:
     v.add_argument("--out", type=Path, required=True)
     v.add_argument("--dataset-ref", default="unpinned")
     v.add_argument("--commit", default="unpinned")
-    v.add_argument("--resamples", type=_positive, default=2000)
+    v.add_argument("--resamples", type=_positive, default=10000)
     v.add_argument("--floor-resamples", type=_positive, default=300)
     v.add_argument("--seed", type=int, default=132)
+    v.add_argument("--debug", action="store_true", help="allow unpinned provenance")
     args = p.parse_args()
     args.fn(args)
 
