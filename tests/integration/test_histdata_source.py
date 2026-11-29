@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.core.enums import Timeframe
+from app.core.time import TIMEFRAME_DURATION
 from app.market_data.histdata import (
     GET_URL,
     MAX_ZIP,
@@ -39,6 +40,7 @@ from app.market_data.sources import (
     UNREAD_SLICE,
     Sealed,
 )
+from app.market_data.store import CandleStore
 
 D = Decimal
 LATER = datetime(2030, 1, 1, tzinfo=UTC)
@@ -324,3 +326,27 @@ def test_regression_178_fresh_forward_data_after_the_holdout_still_imports(
                             symbol="XAUUSD", dataset_version="hd-forward", start=start,
                             end=start + timedelta(days=1), clock=lambda: LATER)  # fmt: skip
     assert report.fits
+
+
+def test_regression_bars_inside_a_scheduled_closure_are_counted_but_not_stored(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """HistData trades through the NY break on many days (2009: 169 H1 bars in closed
+    slots). Stored, such a bar breaks every technique window that spans the break, since
+    `observe` needs session-contiguous bars: every H1 feature of the 2009 backfill was None.
+    The import still counts them (`in_closed`) but stores only bars in open slots."""
+    day = date(2022, 7, 6)  # EDT: the break is 21:00-22:00 UTC
+    rows = _day_rows(day, (16, 17))  # the file trades through 17:00-18:00 New York
+    path = tmp_path / "XAUUSD" / f"HISTDATA_XAUUSD_M1_{day.year}{day.month:02d}.zip"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(_zip({f"DAT_ASCII_XAUUSD_M1_{day.year}{day.month:02d}.csv": _csv(rows)}))
+    start = datetime(day.year, day.month, day.day, tzinfo=NY).astimezone(UTC)
+    report = import_history(conn, HistDataM1Source(tmp_path), data_source="histdata-xauusd",
+                            symbol="XAUUSD", dataset_version="hd-closed", start=start,
+                            end=start + timedelta(days=1), clock=lambda: LATER)  # fmt: skip
+    assert report.in_closed(Timeframe.H1) == 1  # counted
+    stored = CandleStore(conn, dataset_version="hd-closed")
+    for tf in Timeframe:
+        size = TIMEFRAME_DURATION[tf]
+        for bar in stored.bars("XAUUSD", tf, as_of=LATER, limit=10_000):
+            assert XAUUSD_NY_1700.expects(bar.open_time, size), (tf, bar.open_time)

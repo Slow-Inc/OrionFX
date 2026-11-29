@@ -114,7 +114,8 @@ class ImportReport:
         return sum(self.filled_runs)
 
     def in_closed(self, tf: Timeframe) -> int:
-        """Bars inside a scheduled closure: the source's schedule does not fit its data."""
+        """Bars found inside a scheduled closure (counted, not stored): the source trades
+        where the schedule says closed."""
         return sum(c.audits[tf].in_closed for c in self.chunks)
 
     def unexpected_gaps(self, tf: Timeframe) -> int:
@@ -197,7 +198,11 @@ def _import_chunk(
     seed = prev[Timeframe.M5][-1].open_time if prev[Timeframe.M5] else None
     built = _resample(symbol, bars, schedule, seed=seed, end=end)
     for b in built:
-        store.save(b)
+        # A bar inside a scheduled closure is counted by the audit (`in_closed`) but not
+        # stored: every technique window that spanned it would break, since `observe`
+        # needs session-contiguous bars (HistData trades through the NY break).
+        if schedule.expects(b.open_time, TIMEFRAME_DURATION[b.timeframe]):
+            store.save(b)
     audits = {}
     for tf in Timeframe:
         mine = [b for b in built if b.timeframe is tf]
