@@ -75,7 +75,7 @@ def test_a_model_refusal_is_a_failed_window_and_fails_g1a() -> None:
     r = _result(refused_folds={"3": MODEL_REFUSAL})
     r["per_window"]["3"]["skill"] = 0.0  # scored with the prior
     g = walk_forward_verdict(r)["gates"]["G1a"]
-    assert not g["pass"] and not g["floor_ok"]
+    assert not g["pass"] and not g["floor_ok"] and g["model_refused"] == ["3"]
 
 
 def test_an_unknown_refusal_message_fails_closed_as_a_model_refusal() -> None:

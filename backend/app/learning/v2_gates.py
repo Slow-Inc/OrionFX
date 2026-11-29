@@ -49,7 +49,8 @@ window's data. Fixed from row counts before any model result.
 
 A relative bound cannot flag a run that is thin everywhere. That case is left to the
 data, not to this rule: the counted export is pinned by content hash with its per-window
-n_eff in the protocol record (median about 227, smallest non-thin window 206), and the
+n_eff in the protocol record (on the hd-xau-v5 export: median 226.5, smallest non-thin
+window 206; https://github.com/Slow-Inc/OrionFX/issues/132#issuecomment-7253733228), and the
 pooled bounds and every ECE noise floor are computed at the run's own size."""
 DATA_REFUSALS = (
     "too few train rows for a purged early-stopping slice",
