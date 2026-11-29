@@ -59,5 +59,27 @@ def test_the_calc_prints_the_values_the_protocol_quotes() -> None:
                  "direction leg at 2206 rows, conditional hit 0.58: power 0.98",
                  "FLAT 49.3%: 0.594",
                  "G1a sign test (14 of 19) for a direction-only model at hit 0.59: power 0.90",
+                 "G1a sign test (14 of 19) for a direction-only model at hit 0.56: power 0.63",
+                 "G1b for a selective model (20% of rows at hit 0.60): power 0.69",
+                 "G1b for a selective model (10% of rows at hit 0.62): power 0.56",
                  "N=8: SR 0.07: 3178, SR 0.1: 1557, SR 0.15: 692, SR 0.2: 389"):  # fmt: skip
         assert line in text, line
+
+
+def test_the_aa_twin_is_b0_with_seeds_six_to_ten() -> None:
+    folder = RESEARCH / "m04-protocol-v2"
+    b0 = json.loads((folder / "b0.json").read_text("utf-8"))
+    aa = json.loads((folder / "aa.json").read_text("utf-8"))
+    assert aa["seeds"] == [6, 7, 8, 9, 10] and b0["seeds"] == [1, 2, 3, 4, 5]
+    assert {k: v for k, v in aa.items() if k != "seeds"} == {
+        k: v for k, v in b0.items() if k != "seeds"
+    }
+
+
+def test_the_pbo_simulation_prints_the_rates_the_protocol_quotes() -> None:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        runpy.run_path(str(RESEARCH / "2026-11-29-m04-protocol-v2-pbo-sim.py"), run_name="__main__")
+    text = out.getvalue()
+    assert "near-variant good pair: PBO > 0.2 in 79% of draws" in text
+    assert "good vs zero-edge control: PBO > 0.2 in 29% of draws" in text

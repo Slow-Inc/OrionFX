@@ -37,7 +37,7 @@ K_F = 14
 
 
 def n_eff() -> tuple[int, int]:
-    """Measured, not modelled: the v3-era model (126 sessions x 2 x 63.5% = 160) predates
+    """Measured, not modelled: the v3-era model (126 trading days x 2 x 63.5% = 160) predates
     the #190 and #193 import fixes."""
     return N_EFF_WINDOW, N_EFF_POOLED
 
