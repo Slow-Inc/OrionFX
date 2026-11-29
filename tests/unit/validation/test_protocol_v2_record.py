@@ -12,7 +12,7 @@ from statistics import median
 
 from app.learning.trainer import LightGBMConfig
 from app.prediction.adapters import lightgbm_native
-from app.validation.protocol import canonical_json
+from app.validation.protocol import canonical_json, protocol_hash
 
 RESEARCH = Path(__file__).parents[3] / "docs" / "research"
 BUILD = RESEARCH / "m04-protocol-v2" / "build.py"
@@ -121,3 +121,12 @@ def test_the_pbo_simulation_prints_the_rates_the_protocol_quotes() -> None:
     text = out.getvalue()
     assert "near-variant good pair: PBO > 0.2 in 79% of draws" in text
     assert "good vs zero-edge control: PBO > 0.2 in 29% of draws" in text
+
+
+def test_the_record_hashes_to_the_registered_protocol_v2() -> None:
+    """The hash registered in the run log and posted on #132 (2026-11-29). A change to any
+    record literal fails here even if `protocol-v2.json` is rebuilt to match."""
+    ns = runpy.run_path(str(BUILD), run_name="protocol_v2_build")
+    assert protocol_hash(ns["PROTOCOL"]) == (
+        "f5e211dbe489f4ebc16fbd2420bcc922a0e5c78d6cf6d0726e089d4805006ce0"
+    )

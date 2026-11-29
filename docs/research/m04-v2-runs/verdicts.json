@@ -1,0 +1,192 @@
+{
+ "protocol_hash": "f5e211dbe489f4ebc16fbd2420bcc922a0e5c78d6cf6d0726e089d4805006ce0",
+ "code": "main b703ebeff1424ab0b5e2b547d670fa23c22a1da3",
+ "rows_sha256": "e8cc4ed499935acc59bf1bb7507ba857a32c9346c858a8ed66e6c74d15c96442",
+ "runs": {
+  "B0": {
+   "result": "b0.result.json",
+   "config": "docs/research/m04-protocol-v2/b0.json",
+   "run_log_status": "ok",
+   "scored_rows_sha256": "3054981b10b30c2ebd04e10778193c3daa00e7ee5a2c4a5272358f9064d2e331",
+   "verdict": {
+    "pass": false,
+    "status": "fail",
+    "gates": {
+     "G1a": {
+      "pass": true,
+      "status": "pass",
+      "k_f": 14,
+      "positive": 19,
+      "floor_ok": true,
+      "covered": 19,
+      "thin": [
+       "19"
+      ],
+      "thin_bound": 113.25,
+      "model_refused": []
+     },
+     "G1b": {
+      "pass": false,
+      "status": "fail"
+     },
+     "G2a": {
+      "pass": true,
+      "status": "pass"
+     },
+     "G2b": {
+      "pass": false,
+      "status": "fail",
+      "failing_windows": [
+       "6",
+       "8"
+      ]
+     },
+     "G2c": {
+      "pass": false,
+      "status": "fail",
+      "trades": 3389
+     },
+     "economic": {
+      "pass": false,
+      "status": "fail",
+      "trades": 3389
+     }
+    },
+    "run": {
+     "debug": false,
+     "seed": 132,
+     "resamples": 10000,
+     "floor_resamples": 1000,
+     "lightgbm": "4.7.0"
+    }
+   },
+   "no_edge": true,
+   "full_result_sha256": "6384786ce74fb01e8d7b14fa6fb17908ef058cce023674be5ae1bb5c623a56cf"
+  },
+  "B0 (A/A twin)": {
+   "result": "aa.result.json",
+   "config": "docs/research/m04-protocol-v2/aa.json",
+   "run_log_status": "aa",
+   "scored_rows_sha256": "e39db8104c2c8aba300efab46fbcf079a84b006f0a759637f41a85fbefe1ee36",
+   "verdict": {
+    "pass": false,
+    "status": "fail",
+    "gates": {
+     "G1a": {
+      "pass": true,
+      "status": "pass",
+      "k_f": 14,
+      "positive": 19,
+      "floor_ok": true,
+      "covered": 19,
+      "thin": [
+       "19"
+      ],
+      "thin_bound": 113.25,
+      "model_refused": []
+     },
+     "G1b": {
+      "pass": false,
+      "status": "fail"
+     },
+     "G2a": {
+      "pass": true,
+      "status": "pass"
+     },
+     "G2b": {
+      "pass": false,
+      "status": "fail",
+      "failing_windows": [
+       "6",
+       "8"
+      ]
+     },
+     "G2c": {
+      "pass": false,
+      "status": "fail",
+      "trades": 3366
+     },
+     "economic": {
+      "pass": false,
+      "status": "fail",
+      "trades": 3366
+     }
+    },
+    "run": {
+     "debug": false,
+     "seed": 132,
+     "resamples": 10000,
+     "floor_resamples": 1000,
+     "lightgbm": "4.7.0"
+    }
+   },
+   "no_edge": true,
+   "full_result_sha256": "fedf3c6a9296acfb32546aad297a40d5f1779d43b70e9f2e2e16fd7933988e3e"
+  },
+  "arm2-session": {
+   "result": "arm2.result.json",
+   "config": "docs/research/m04-v2-runs/arm2.config.json",
+   "run_log_status": "ok",
+   "scored_rows_sha256": "6821331da0e62456bc6cbcc5fcaf3428ffb34a2e4df64629bf1d01a049d41c7a",
+   "verdict": {
+    "pass": false,
+    "status": "fail",
+    "gates": {
+     "G1a": {
+      "pass": true,
+      "status": "pass",
+      "k_f": 14,
+      "positive": 19,
+      "floor_ok": true,
+      "covered": 19,
+      "thin": [
+       "19"
+      ],
+      "thin_bound": 112.75,
+      "model_refused": []
+     },
+     "G1b": {
+      "pass": false,
+      "status": "fail"
+     },
+     "G2a": {
+      "pass": true,
+      "status": "pass"
+     },
+     "G2b": {
+      "pass": false,
+      "status": "fail",
+      "failing_windows": [
+       "10",
+       "14",
+       "6"
+      ]
+     },
+     "G2c": {
+      "pass": false,
+      "status": "fail",
+      "trades": 3088
+     },
+     "economic": {
+      "pass": false,
+      "status": "fail",
+      "trades": 3088
+     }
+    },
+    "run": {
+     "debug": false,
+     "seed": 132,
+     "resamples": 10000,
+     "floor_resamples": 1000,
+     "lightgbm": "4.7.0"
+    }
+   },
+   "no_edge": true,
+   "full_result_sha256": "380a77bf097556fe59974bb3e9fa2d3700e2b997e57337752ac2fcf614092007"
+  }
+ },
+ "early_stop": {
+  "rule": "v2 section 5: B0 and #2 both no_edge -> stop, report 'no edge'",
+  "fired": true
+ }
+}
