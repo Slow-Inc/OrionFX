@@ -26,7 +26,10 @@ binding, so changing another rule for stored data needs a new key, not an edit.
 
 `dukascopy-xauusd` is Dukascopy's public XAUUSD M1 datafeed, bid with the close spread
 (`dukascopy.py`): the spread source and gap fill; `histdata-xauusd` (`histdata.py`) is the
-bulk training corpus, both by owner decision 2026-11-28. `dukascopy`
+bulk training corpus, both by owner decision 2026-11-28. Its import now uses
+`histdata-xauusd-eudst`: the file clock changed (EU DST dates from 2019, #193), so
+`histdata-xauusd` names the old rule and stays only so versions bound to it still read
+and refuse a mixed import. `dukascopy`
 is a converted export read through the generic CSV format. `firstrate-gc` is FirstRate's
 ratio-adjusted continuous GC 1-minute series: gold futures trades as a proxy for spot
 XAUUSD, kept for reference. Its prices are not tradable spot levels.
@@ -51,6 +54,7 @@ from app.storage.db import transaction
 __all__ = [
     "HOLDOUT",
     "NO_TRADE_FILL",
+    "RETIRED_SOURCES",
     "SEALED_FROM",
     "SOURCE_SCHEDULES",
     "UNREAD_SLICE",
@@ -67,14 +71,21 @@ SOURCE_SCHEDULES: Mapping[str, SessionSchedule] = {
     "mt5": XAUUSD_NY_1700,  # [PROPOSED] confirm against the broker's symbol spec (#17)
     "firstrate-gc": CME_GLOBEX_GC,  # [PROPOSED] CME Globex hours; no holiday calendar
     "dukascopy-xauusd": XAUUSD_NY_1700,  # [PROPOSED] broker-style; checked by audit on import
-    "histdata-xauusd": XAUUSD_NY_1700,  # [PROPOSED] New York local time (DST) to UTC
+    "histdata-xauusd": XAUUSD_NY_1700,  # [PROPOSED] the pre-#193 clock; retired (#195)
+    "histdata-xauusd-eudst": XAUUSD_NY_1700,  # [PROPOSED] the #193 clock: see histdata.py
 }
 """XAUUSD session schedule per data source."""
+
+RETIRED_SOURCES: frozenset[str] = frozenset({"histdata-xauusd"})
+"""Keys whose import rule the code no longer implements (#195): versions bound to them
+still read (schedule, seal), but nothing is imported under them. `histdata-xauusd` names
+the pre-#193 clock; its source now always converts with the #193 one."""
 
 NO_TRADE_FILL: Mapping[str, timedelta] = {
     "firstrate-gc": timedelta(minutes=15),  # [PROPOSED] check the run lengths on import
     "dukascopy-xauusd": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
     "histdata-xauusd": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
+    "histdata-xauusd-eudst": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
 }
 """The longest run of open-session minutes with no bar that a source's import fills as
 "no trade": a flat bar at the previous close, volume 0. Only a source that omits no-trade
@@ -89,12 +100,13 @@ UNREAD_SLICE = (datetime(2023, 11, 28, tzinfo=UTC), HOLDOUT[0])
 SEALED_FROM: Mapping[str, datetime] = {
     "dukascopy-xauusd": UNREAD_SLICE[0],
     "histdata-xauusd": UNREAD_SLICE[0],
+    "histdata-xauusd-eudst": UNREAD_SLICE[0],
     "firstrate-gc": UNREAD_SLICE[0],
 }
 """Per real-market data source: nothing at or after this instant may be recorded, exported
 or read by a statistic until a recorded protocol step opens the holdout. The generic
 `dukascopy` CSV key is not sealed (synthetic tests use it), so real data goes through
-`dukascopy-xauusd` or `histdata-xauusd`."""
+`dukascopy-xauusd` or a `histdata-xauusd` key."""
 
 
 class HoldoutToken(Protocol):
