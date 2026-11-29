@@ -11,7 +11,7 @@ Owner decision 2026-11-28: HistData is the bulk M1 corpus (free public data). Tw
   for each past year, and month files for the current year up to the current month (a
   month not published yet is skipped). It stops if free disk falls below `--min-free-gb`.
 - `import` reads only the cache (no network), imports every cached period into the given
-  SQLite file (never `data/orionfx.db` by default) as data source `histdata-xauusd`, and
+  SQLite file (never `data/orionfx.db` by default) as data source `histdata-xauusd-eudst`, and
   prints rows, the audit against XAUUSD_NY_1700, filled runs and dropped rows. The import
   stops at the seal (`SEALED_FROM`): bars past it are neither stored nor audited (#178).
   The range comes from whole cached years, so it is clipped there rather than refused;
@@ -42,7 +42,7 @@ from app.storage.db import connect, migrate
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "data" / "historical" / "histdata"
-SOURCE = "histdata-xauusd"
+SOURCE = "histdata-xauusd-eudst"  # the #193 clock (sources.py)
 
 
 def periods(start_year: int, end_year: int, today: datetime) -> list[Period]:

@@ -40,11 +40,15 @@ from app.market_data.sources import (
     SOURCE_SCHEDULES,
     UNREAD_SLICE,
     Sealed,
+    SourceConflict,
+    SourceRegistry,
 )
 from app.market_data.store import CandleStore
 
 D = Decimal
 LATER = datetime(2030, 1, 1, tzinfo=UTC)
+SOURCE = "histdata-xauusd-eudst"
+"""The #193 clock's key (`scripts/histdata_import.py` imports under it)."""
 NY = ZoneInfo("America/New_York")
 PAGE = '<form id="file_down"><input type="hidden" name="tk" id="tk" value="{tk}" /></form>'
 
@@ -167,7 +171,7 @@ def test_a_member_larger_than_its_cap_is_refused() -> None:
         read_csv_member(big, Period(2019), max_bytes=999)
 
 
-def test_new_york_local_time_converts_to_utc_with_dst_and_spread_is_none(tmp_path: Path) -> None:
+def test_the_file_clock_converts_to_utc_with_dst_and_spread_is_none(tmp_path: Path) -> None:
     rows = [(datetime(2025, 1, 7, 15, 0), 2650.0), (datetime(2025, 7, 8, 15, 0), 3300.0)]
     path = tmp_path / "XAUUSD" / "HISTDATA_XAUUSD_M1_2025.zip"
     path.parent.mkdir(parents=True)
@@ -210,10 +214,24 @@ def test_a_malformed_row_refuses_the_file(tmp_path: Path) -> None:
 # --- schedule, seal and audit -------------------------------------------------------------
 
 
-def test_histdata_xauusd_is_broker_style_sealed_and_fills_no_tick_minutes() -> None:
-    assert SOURCE_SCHEDULES["histdata-xauusd"] is XAUUSD_NY_1700
-    assert SEALED_FROM["histdata-xauusd"] == UNREAD_SLICE[0] == datetime(2023, 11, 28, tzinfo=UTC)
-    assert NO_TRADE_FILL["histdata-xauusd"] == timedelta(minutes=15)
+@pytest.mark.parametrize("key", ["histdata-xauusd", SOURCE])
+def test_histdata_xauusd_is_broker_style_sealed_and_fills_no_tick_minutes(key: str) -> None:
+    """Both keys, the old clock's and the #193 one: a key missing from SEALED_FROM would
+    be unsealed, so the import and export could read past the seal."""
+    assert SOURCE_SCHEDULES[key] is XAUUSD_NY_1700
+    assert SEALED_FROM[key] == UNREAD_SLICE[0] == datetime(2023, 11, 28, tzinfo=UTC)
+    assert NO_TRADE_FILL[key] == timedelta(minutes=15)
+
+
+def test_regression_193_the_new_clock_cannot_import_into_a_version_of_the_old_one(
+        conn: sqlite3.Connection, tmp_path: Path) -> None:  # fmt: skip
+    """The clock is an import rule the binding does not store, so it has its own key: a
+    version holding old-clock bars refuses bars converted under the new one."""
+    SourceRegistry(conn).register("hd-xau-v4", "histdata-xauusd")
+    with pytest.raises(SourceConflict):
+        import_history(conn, HistDataM1Source(tmp_path), data_source=SOURCE, symbol="XAUUSD",
+                       dataset_version="hd-xau-v4", start=datetime(2020, 1, 1, tzinfo=UTC),
+                       end=datetime(2020, 1, 2, tzinfo=UTC), clock=lambda: LATER)  # fmt: skip
 
 
 def _day_rows(day: date, break_est: tuple[int, int]) -> list[tuple[datetime, float]]:
@@ -243,7 +261,7 @@ def test_after_conversion_the_daily_break_lands_in_the_broker_schedules_utc_slot
     local_midnight = datetime(day.year, day.month, day.day, tzinfo=NY)
     start = local_midnight.astimezone(UTC)  # 00:00 New York
     end = start + timedelta(days=1)
-    report = import_history(conn, HistDataM1Source(tmp_path), data_source="histdata-xauusd",
+    report = import_history(conn, HistDataM1Source(tmp_path), data_source=SOURCE,
                             symbol="XAUUSD", dataset_version=f"hd-{day}-{break_est[0]}",
                             start=start, end=end, clock=lambda: LATER)  # fmt: skip
     assert report.fits is fits
@@ -293,6 +311,8 @@ def test_an_ambiguous_or_missing_local_time_refuses_the_file(tmp_path: Path, sta
      (datetime(2020, 10, 27, 16, 30), datetime(2020, 10, 27, 21, 30)),  # EU off DST, US not
      (datetime(2019, 3, 12, 16, 30), datetime(2019, 3, 12, 21, 30)),  # pins the 2019 cutover
      (datetime(2020, 4, 7, 16, 30), datetime(2020, 4, 7, 20, 30)),  # both on DST
+     (datetime(2021, 11, 7, 1, 30), datetime(2021, 11, 7, 6, 30)),  # a US change: ordinary
+     (datetime(2021, 3, 14, 2, 30), datetime(2021, 3, 14, 7, 30)),  # now (no NY fold check)
      (datetime(2018, 3, 13, 16, 30), datetime(2018, 3, 13, 20, 30)),  # to 2018: US dates
      (datetime(2018, 10, 30, 16, 30), datetime(2018, 10, 30, 20, 30))],
 )  # fmt: skip
@@ -331,8 +351,8 @@ def test_regression_178_an_import_past_the_seal_is_refused_and_ending_at_it_is_n
     path = tmp_path / "XAUUSD" / "HISTDATA_XAUUSD_M1_202311.zip"
     path.parent.mkdir(parents=True)
     path.write_bytes(_zip({"DAT_ASCII_XAUUSD_M1_202311.csv": _csv(rows)}))
-    sealed = SEALED_FROM["histdata-xauusd"]
-    imp = partial(import_history, conn, HistDataM1Source(tmp_path), data_source="histdata-xauusd",
+    sealed = SEALED_FROM[SOURCE]
+    imp = partial(import_history, conn, HistDataM1Source(tmp_path), data_source=SOURCE,
                   symbol="XAUUSD", clock=lambda: LATER,
                   start=sealed - timedelta(days=1))  # fmt: skip
     with pytest.raises(Sealed):
@@ -352,7 +372,7 @@ def test_regression_178_fresh_forward_data_after_the_holdout_still_imports(
     path.write_bytes(_zip({"DAT_ASCII_XAUUSD_M1_202701.csv": _csv(rows)}))
     start = datetime(2027, 1, 6, 5, tzinfo=UTC)  # 00:00 New York (EST)
     assert start >= HOLDOUT[1]
-    report = import_history(conn, HistDataM1Source(tmp_path), data_source="histdata-xauusd",
+    report = import_history(conn, HistDataM1Source(tmp_path), data_source=SOURCE,
                             symbol="XAUUSD", dataset_version="hd-forward", start=start,
                             end=start + timedelta(days=1), clock=lambda: LATER)  # fmt: skip
     assert report.fits
@@ -371,7 +391,7 @@ def test_regression_bars_inside_a_scheduled_closure_are_counted_but_not_stored(
     path.parent.mkdir(parents=True)
     path.write_bytes(_zip({f"DAT_ASCII_XAUUSD_M1_{day.year}{day.month:02d}.csv": _csv(rows)}))
     start = datetime(day.year, day.month, day.day, tzinfo=NY).astimezone(UTC)
-    report = import_history(conn, HistDataM1Source(tmp_path), data_source="histdata-xauusd",
+    report = import_history(conn, HistDataM1Source(tmp_path), data_source=SOURCE,
                             symbol="XAUUSD", dataset_version="hd-closed", start=start,
                             end=start + timedelta(days=1), clock=lambda: LATER)  # fmt: skip
     assert report.in_closed(Timeframe.H1) == 1  # counted
@@ -399,7 +419,7 @@ def test_regression_a_rerun_from_inside_a_closure_is_not_a_backward_extension(
     path.parent.mkdir(parents=True)
     path.write_bytes(_zip({"DAT_ASCII_XAUUSD_M1_202207.csv": _csv(rows)}))
     start = datetime(2022, 7, 6, 21, tzinfo=UTC)
-    imp = partial(import_history, conn, HistDataM1Source(tmp_path), data_source="histdata-xauusd",
+    imp = partial(import_history, conn, HistDataM1Source(tmp_path), data_source=SOURCE,
                   symbol="XAUUSD", dataset_version="hd-rerun", start=start,
                   end=datetime(2022, 7, 7, 4, tzinfo=UTC), clock=lambda: LATER)  # fmt: skip
     imp()
