@@ -6,8 +6,8 @@ fill, fetched serially because it throttles hard
 (`docs/research/2026-11-28-dukascopy-terms.md` keeps the terms as history). Raw files are
 cached under the gitignored `data/historical/dukascopy/` and never committed.
 
-Format (the public datafeed, as decoded by the common open-source readers; **[PROPOSED]
-until checked against a known day's price**, see `PRICE_DIVISOR`):
+Format (the public datafeed, as decoded by the common open-source readers; each symbol's
+price scale is verified on a known day before it is listed in `PRICE_DIVISORS`):
 - One file per UTC day and side: `.../datafeed/XAUUSD/{year}/{month-1:02}/{day:02}/
   {BID|ASK}_candles_min_1.bi5`. The month in the path is **0-based**.
 - The file is LZMA ("alone" format) compressed; empty means no data that day.
@@ -67,9 +67,9 @@ __all__ = [
 
 BASE = "https://datafeed.dukascopy.com/datafeed"
 PRICE_DIVISOR = 1000
-"""XAUUSD prices are stored as integers of 1/1000. Verified by #193's price cross-check:
-Dukascopy against HistData has median |diff| 0.000 at shift 0 on 2020-03-10, 2020-10-27
-and 2021-03-16."""
+"""XAUUSD prices are stored as integers of 1/1000. Verified by the price cross-check on
+PR #194 (issuecomment-7252365715): Dukascopy bid closes decoded at 1/1000 match HistData's
+with median |diff| 0.000 on 2020-03-10, 2020-04-07, 2020-10-27 and 2021-03-16."""
 PRICE_DIVISORS: Mapping[str, int] = MappingProxyType(
     {"XAUUSD": PRICE_DIVISOR, "XAGUSD": 1000, "EURUSD": 100_000}
 )

@@ -17,6 +17,7 @@ from app.core.enums import Timeframe
 from app.market_data.dukascopy import (
     MAX_RAW,
     PRICE_DIVISOR,
+    PRICE_DIVISORS,
     USER_AGENT,
     DukascopyFetcher,
     DukascopyM1Source,
@@ -94,7 +95,7 @@ def test_the_decoder_reads_big_endian_candles_at_the_price_divisor() -> None:
     assert (a.open, a.close, a.low, a.high) == (D("2063.125"), D("2063.5"), D("2062.9"),
                                                 D("2063.7"))  # fmt: skip
     assert a.volume == D("1.25")
-    assert PRICE_DIVISOR == 1000  # [PROPOSED] three decimals for XAUUSD; checked on fetch
+    assert PRICE_DIVISOR == 1000  # XAUUSD's verified scale (PRICE_DIVISOR docstring)
 
 
 @pytest.mark.parametrize(
@@ -109,11 +110,30 @@ def test_regression_205_each_symbol_decodes_at_its_own_scale(symbol: str, price:
     assert candle.open == D(price)
 
 
+def test_regression_205_the_scales_are_pinned_to_raw_integers() -> None:
+    """A raw stored integer decodes to the verified price, so a scale too fine or too coarse
+    fails here rather than round-tripping in an encode-then-decode test."""
+    assert dict(PRICE_DIVISORS) == {"XAUUSD": 1000, "XAGUSD": 1000, "EURUSD": 100_000}
+    raw = lzma.compress(struct.pack(">5if", 0, 130791, 130791, 130791, 130791, 1.0),
+                        format=lzma.FORMAT_ALONE)  # fmt: skip
+    (candle,) = decode_candles(raw, date(2012, 3, 14), divisor=price_divisor("EURUSD"))
+    assert candle.open == D("1.30791")
+
+
+def test_regression_205_the_decoder_has_no_default_scale() -> None:
+    with pytest.raises(TypeError):
+        decode_candles(b"", date(2024, 1, 6))  # type: ignore[call-arg]
+
+
 def test_regression_205_an_unknown_symbol_has_no_scale_and_no_source() -> None:
     with pytest.raises(ValueError, match="no verified price scale"):
         price_divisor("USDJPY")
+
+    def no_request(url: str, user_agent: str, timeout: float) -> tuple[int, bytes]:
+        raise AssertionError(f"requested {url}")
+
     with pytest.raises(ValueError, match="no verified price scale"):
-        DukascopyM1Source(DukascopyFetcher(Path("unused")), symbol="USDJPY")
+        DukascopyM1Source(DukascopyFetcher(Path("unused"), transport=no_request), symbol="USDJPY")
 
 
 def test_regression_205_the_source_decodes_at_its_symbols_scale(tmp_path: Path) -> None:
