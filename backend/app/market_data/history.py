@@ -85,6 +85,7 @@ from app.market_data.sources import (
     NO_TRADE_FILL,
     RETIRED_SOURCES,
     SOURCE_SCHEDULES,
+    SOURCE_SYMBOLS,
     HoldoutToken,
     SourceRegistry,
     require_unsealed,
@@ -154,6 +155,11 @@ def import_history(
         raise ValueError("the range must end on an H1 bar boundary")
     if end > clock():
         raise ValueError("the range must end by the clock: only closed bars are imported")
+    expected = SOURCE_SYMBOLS.get(data_source)
+    fed = getattr(source, "symbol", None)
+    if (expected is not None and symbol != expected) or (fed is not None and fed != symbol):
+        raise ValueError(f"symbol mismatch: {data_source!r} carries {expected}, the source"
+                         f" feeds {fed}, the import stores {symbol} (#207)")  # fmt: skip
     if data_source in RETIRED_SOURCES:
         raise ValueError(f"data source {data_source!r} is retired: its import rule is gone (#195)")
     require_unsealed(data_source, end, start=start, opening=opening)

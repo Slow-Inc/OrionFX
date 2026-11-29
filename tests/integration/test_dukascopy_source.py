@@ -29,7 +29,14 @@ from app.market_data.dukascopy import (
 )
 from app.market_data.history import import_history
 from app.market_data.session import XAUUSD_NY_1700
-from app.market_data.sources import NO_TRADE_FILL, SOURCE_SCHEDULES
+from app.market_data.sources import (
+    DATA_ONLY_SOURCES,
+    NO_TRADE_FILL,
+    SEALED_FROM,
+    SOURCE_SCHEDULES,
+    SOURCE_SYMBOLS,
+    SourceRegistry,
+)
 
 D = Decimal
 M1 = timedelta(minutes=1)
@@ -350,3 +357,35 @@ def test_a_non_finite_or_negative_volume_refuses_the_file(volume: float) -> None
     raw = _encode([(0, 2000, 2000, 2000, 2000, volume)])
     with pytest.raises(ValueError, match="volume"):
         decode_candles(raw, date(2024, 1, 2), divisor=PRICE_DIVISOR)
+
+
+# --- cross-market, data-only sources (#207) ---------------------------------------------
+
+
+def test_regression_207_xagusd_is_a_sealed_data_only_source_with_the_metals_schedule() -> None:
+    """XAGUSD on Dukascopy has no trade in 21:00-22:00 UTC on 2022-06-15 (17:00-18:00 New
+    York, EDT): the metals break, so it shares XAUUSD's schedule."""
+    assert SOURCE_SCHEDULES["dukascopy-xagusd"] is XAUUSD_NY_1700
+    assert SOURCE_SYMBOLS["dukascopy-xagusd"] == "XAGUSD"
+    assert SOURCE_SYMBOLS["dukascopy-xauusd"] == "XAUUSD"
+    assert "dukascopy-xagusd" in DATA_ONLY_SOURCES and "dukascopy-xauusd" not in DATA_ONLY_SOURCES
+    assert SEALED_FROM["dukascopy-xagusd"] == SEALED_FROM["dukascopy-xauusd"]
+    assert NO_TRADE_FILL["dukascopy-xagusd"] == NO_TRADE_FILL["dukascopy-xauusd"]
+
+
+@pytest.mark.parametrize(
+    ("source_symbol", "data_source", "symbol"),
+    [("XAUUSD", "dukascopy-xagusd", "XAGUSD"),  # the feed is gold, the key says silver
+     ("XAGUSD", "dukascopy-xauusd", "XAUUSD"),  # the feed is silver, the key says gold
+     ("XAGUSD", "dukascopy-xagusd", "XAUUSD")],  # stored under the wrong symbol
+)  # fmt: skip
+def test_regression_207_a_symbol_and_source_mismatch_is_refused_before_binding(
+    conn: sqlite3.Connection, tmp_path: Path, source_symbol: str, data_source: str, symbol: str
+) -> None:
+    fetcher = DukascopyFetcher(tmp_path, transport=FakeTransport({}), sleep=FakeSleep())
+    source = DukascopyM1Source(fetcher, symbol=source_symbol)
+    with pytest.raises(ValueError, match="symbol"):
+        import_history(conn, source, data_source=data_source, symbol=symbol,
+                       dataset_version="duka-x-v1", start=datetime(2022, 6, 15, tzinfo=UTC),
+                       end=datetime(2022, 6, 16, tzinfo=UTC), clock=lambda: LATER)  # fmt: skip
+    assert SourceRegistry(conn).source_of("duka-x-v1") is None
