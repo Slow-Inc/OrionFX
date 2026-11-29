@@ -31,13 +31,22 @@ PINNED = (
     "docs/research/m04-protocol-v2/b0.json",
     "docs/research/m04-protocol-v2/aa.json",
     "backend/app/learning/walkforward.py",
+    "backend/app/learning/v2_gates.py",
     "backend/app/learning/trainer.py",
     "backend/app/learning/export.py",
     "backend/app/learning/labels.py",
     "backend/app/validation/claimstats.py",
     "scripts/walkforward.py",
 )
-DOCS = "; ".join(f"{p} sha256 {hashlib.sha256((ROOT / p).read_bytes()).hexdigest()}" for p in PINNED)
+
+
+def _sha256(path: str) -> str:
+    """The sha256 of the file as git stores it (LF line ends), so a Windows checkout with
+    core.autocrlf and a Linux one pin the same bytes."""
+    return hashlib.sha256((ROOT / path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+DOCS = "; ".join(f"{p} sha256 {_sha256(p)}" for p in PINNED)
 
 
 def v(name: str, value: str, why: str) -> ProtocolValue:
@@ -52,7 +61,7 @@ PROTOCOL = Protocol(
     version="m04-protocol-v2",
     certified_by="agent on the owner's instruction of 2026-11-29; ADR 0002 pending the owner's merge of #184",
     certified_at=t("2026-11-29T09:00:00"),
-    data_source="histdata-xauusd (HistData XAUUSD M1, spot bid), imported up to the seal 2023-11-28",
+    data_source="histdata-xauusd-eudst (HistData XAUUSD M1, spot bid; New York clock to 2018, EST with EU DST dates from 2019, #193), dataset hd-xau-v5, imported up to the seal 2023-11-28",
     budget=8,
     debug_window=ProtocolWindow(start=t("2009-01-01"), end=t("2010-01-01")),
     unread_slice=ProtocolWindow(start=t("2023-11-28"), end=t("2024-05-28")),
@@ -65,10 +74,10 @@ PROTOCOL = Protocol(
         v("walk_forward", "2010-01-01..2023-11-28; rolling train 1095 days; test 182 days; step 182 days; purge by label end; embargo 12 h; fold k calibrated on its test window, scored on fold k+1's; 20 scored windows, the last ending 2023-06-19", "v2 section 3"),
         v("sample_hygiene", "windows crossing the daily break or a weekend are kept and walked on open slots; rollover bars are not decision points; a gap through a barrier resolves at +-d", "v2 section 2"),
         v("estimators", "bootstrap bounds: one-sided 95%, 5-day blocks, 10000 resamples; ECE floors 1000 consistency draws; early stopping on the last 15% of each fold's training rows in time (inner_validation_fraction 0.15)", "v2 section 4"),
-        v("refused_fold", "temperature-edge TrainingRefused: a failed window (not positive, below the floor, so G1a fails), scored with the prior for pooled statistics and never traded; data refusals and skipped windows: not covered, out of G1a window tests and G2b with k_F recomputed; fewer than 15 covered windows: not covered; a leak or schema error aborts and counts", "v2 section 4"),
+        v("refused_fold", "temperature-edge TrainingRefused: a failed window (not positive, below the floor, so G1a fails), scored with the prior for pooled statistics and never traded; data refusals, skipped windows and thin windows (ece.n_eff below THIN_SHARE 0.5 x the median over not-data-refused scored windows; a model refusal still fails G1a on a thin window): not covered, out of G1a window tests and G2b with k_F recomputed; fewer than 15 covered windows: not covered; a leak or schema error aborts and counts", "v2 section 4"),
         v("economic_legs", "proxy test: ev_proxy.daily_pnl_mean.lower > 0 (zero-filled daily P&L); G2c: ev_proxy.net_edge_in_d.lower > 0; fewer than 300 walk-forward trades: no testable edge, cannot pass G2c, win or rank", "v2 section 4"),
         v("ranking", "ev_proxy.expectancy per trade at STRESSED_COST on walk-forward scored windows among configs with >= 300 trades: enter if d x |p_up - p_down| > 1.07, one position at a time, exit at label resolution", "v2 section 4"),
-        v("config_plan", "1 B0 = b0.json; A/A twin = aa.json (B0 with seeds 6-10, not a candidate); 2 B0 + session.prev_high_atr, session.prev_low_atr, session.london_ny_vol; 3 time decay linear c=0.5 (conditional on reviewed trainer support, else reserve); 4 num_leaves 7, min_data_in_leaf 4000, lambda_l2 30; 5 combination of winners; 6-8 reserve, pre-declared before use", "v2 section 5"),
+        v("config_plan", "1 B0 = b0.json (M15 transforms, H1.log_return, time; no long-lookback H1 transform); A/A twin = aa.json (B0 with seeds 6-10, not a candidate); 2 B0 + session.prev_high_atr, session.prev_low_atr, session.london_ny_vol; 3 time decay linear c=0.5 (conditional on reviewed trainer support, else reserve); 4 num_leaves 7, min_data_in_leaf 4000, lambda_l2 30; 5 combination of winners of 2-4; 6 B0 + the nine long-lookback H1 transforms, not part of 5; 7-8 reserve, pre-declared before use", "v2 section 5"),
         v("win_rule", "an arm wins if it has >= 300 trades and its expectancy beats B0 by more than the A/A floor; if B0 has < 300 trades, an arm wins if it has >= 300 trades and daily_pnl_mean.lower > 0", "v2 section 5"),
         v("early_stop", "checked as soon as #2 has a result, before #3: stop 'no edge' if B0 and #2 both have a direction-skill CI including 0 and proxy expectancy <= 0 or fewer than 300 trades", "v2 section 5"),
         v("regime_rule", "v1 section 7, unchanged", "fixed before results"),
