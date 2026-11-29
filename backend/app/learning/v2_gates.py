@@ -47,7 +47,8 @@ are size-blind. The bound is relative, so it needs no assumed design size. A mod
 still fails G1a even on a thin window, because the refusal is the fit's and not the
 window's data. Fixed from row counts before any model result.
 
-A relative bound cannot flag a run that is thin everywhere. That case is left to the
+A relative bound cannot flag a run whose n_eff is low in every window (at least one window
+is always at or above the median, so never "thin"). That case is left to the
 data, not to this rule: the counted export is pinned by content hash with its per-window
 n_eff in the protocol record (on the hd-xau-v5 export: median 226.5, smallest non-thin
 window 206; https://github.com/Slow-Inc/OrionFX/issues/132#issuecomment-7253733228), and the

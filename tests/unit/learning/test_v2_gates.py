@@ -192,6 +192,16 @@ def test_a_model_refusal_is_reported_when_thin_windows_leave_too_few_covered() -
     assert g["status"] == "not covered" and g["model_refused"] == ["0"]
 
 
+def test_a_full_size_model_refusal_is_reported_when_data_refusals_leave_too_few() -> None:
+    """Six data refusals leave 14 covered; the model-refused window is not thin, so its
+    report cannot come from the thin list."""
+    data = "too few train rows for a purged early-stopping slice"
+    refused = {str(k): data for k in range(6)} | {"10": MODEL_REFUSAL}
+    g = walk_forward_verdict(_result(refused_folds=refused))["gates"]["G1a"]
+    assert g["status"] == "not covered" and g["covered"] == 14
+    assert g["thin"] == [] and g["model_refused"] == ["10"]
+
+
 def test_every_window_data_refused_is_not_covered_with_no_bound() -> None:
     data = "too few train rows for a purged early-stopping slice"
     r = _result(refused_folds={str(k): data for k in range(20)})
