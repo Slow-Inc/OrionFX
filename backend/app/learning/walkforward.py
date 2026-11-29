@@ -27,7 +27,6 @@ A proxy only: the real exits are replayed by the system backtest (#131).
 Development data only: holdout rows are in no fold, so nothing here reads them.
 """
 
-import itertools
 import statistics
 from collections import defaultdict
 from dataclasses import asdict, dataclass
@@ -91,9 +90,13 @@ def _test_folds(rows: list[dict[str, Any]]) -> list[int]:
 class Scoring:
     scored: list[Scored]
     refused: dict[int, str]
-    """Folds whose training was refused (`trainer.train` raised a ValueError that is not a
-    leak), with the reason. Their window is scored with the train-split class prior: no
-    skill and no trade, never dropped."""
+    """Folds whose training was refused (`trainer.TrainingRefused`), with the reason. Their
+    window is scored with the train-split class prior: no skill and no trade, never
+    dropped."""
+    skipped: dict[int, str]
+    """Model folds with no scored window, with the reason: no next consecutive fold, no
+    labelled row in the next window, or no labelled train row. Recorded, never silent: a
+    protocol counts them as windows not covered."""
 
 
 def score(
@@ -105,19 +108,25 @@ def score(
     with the prior so a refused fold can only lower the result."""
     out: list[Scored] = []
     refused: dict[int, str] = {}
-    for k, nxt in itertools.pairwise(_test_folds(rows)):
-        if nxt != k + 1:
-            continue  # a missing fold: never score a model two windows ahead
+    skipped: dict[int, str] = {}
+    folds = _test_folds(rows)
+    for k in folds:
+        nxt = k + 1
+        if nxt not in folds:  # never score a model two windows ahead
+            skipped[k] = "no next fold" if k == folds[-1] else f"fold {nxt} is missing"
+            continue
         ex = examples(rows, config, "validation", fold=nxt)
         if not len(ex):
+            skipped[k] = f"no labelled row in fold {nxt}'s test window"
             continue
         try:
             model = train(rows, config, fold=k, dataset_ref=dataset_ref, code_commit=code_commit)
         except TrainingRefused as exc:  # anything else (a leak, a bad row) aborts the config
-            refused[k] = str(exc)
             train_y = examples(rows, config, "train", fold=k).y
             if not len(train_y):
-                raise ValueError(f"fold {k} has no labelled train rows: no prior") from exc
+                skipped[k] = f"no labelled train row ({exc})"
+                continue
+            refused[k] = str(exc)
             prior = class_prior(train_y)
             probs = np.tile(prior, (len(ex), 1))
         else:
@@ -128,7 +137,7 @@ def score(
             out.append(Scored(k, float(ex.start[i]), float(ex.end[i]), float(ex.window_end[i]),
                               row, (p0, p1, p2), int(ex.y[i]), float(ex.distance[i]),
                               float(ex.move[i]), k in refused))  # fmt: skip
-    return Scoring(out, refused)
+    return Scoring(out, refused, skipped)
 
 
 def ev_trades(scored: list[Scored], *, cost: float) -> list[Trade]:
