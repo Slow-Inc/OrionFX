@@ -144,7 +144,7 @@ def main() -> None:
         print(f"G1b for a selective model ({share:.0%} of rows at hit {hit:.2f}):"
               f" power {selective_power(rng, n_dir, share, hit):.2f}")  # fmt: skip
     cap = 2 * 630
-    print(f"holdout trade cap: about {cap}; per-trade SR needed at N=8:"
+    print(f"holdout trades at 2 per day: about {cap}; per-trade SR needed at N=8:"
           f" {(expected_max(8) + 1.645 + 0.842) / math.sqrt(cap):.3f}")  # fmt: skip
     for n in (1, 4, 8):
         print(f"N={n}: " + ", ".join(f"SR {sr}: {min_trades(n, sr):.0f}"

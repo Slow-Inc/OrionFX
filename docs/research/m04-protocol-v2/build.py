@@ -4,12 +4,12 @@
 
 Run: `uv run python docs/research/m04-protocol-v2/build.py`. The JSON is the hashed record;
 the prose and the rationale live in `../2026-11-29-m04-protocol-v2.md`. The record pins the
-sha256 of every file it relies on (`PINNED`): a missing file fails the build, and changing
-any of them changes the hash. The hash is recorded outside these files (#132, the research
+sha256 of every file it relies on as frozen literals (`PINNED`), so an allowed change (§5)
+keeps the hash; `tests/unit/validation/test_protocol_v2_record.py` flags any pinned file
+that differs from its pin without a logged erratum. The hash is recorded outside these files (#132, the research
 index, the run log), because a file cannot hold its own hash.
 """
 
-import hashlib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -22,33 +22,33 @@ from app.validation.protocol import (
 )
 
 DOC = "docs/research/2026-11-29-m04-protocol-v2.md"
-ROOT = Path(__file__).resolve().parents[3]
-PINNED = (
-    DOC,
-    "docs/research/2026-11-28-m04-protocol-v1.md",
-    "docs/research/2026-11-29-m04-protocol-v2-calc.py",
-    "docs/research/2026-11-29-m04-protocol-v2-pbo-sim.py",
-    "docs/research/2026-11-29-m04-v2-viability.md",
-    "docs/research/m04-protocol-v2/b0.json",
-    "docs/research/m04-protocol-v2/aa.json",
-    "docs/research/m04-protocol-v2/neff-hd-xau-v5.json",
-    "docs/research/m04-protocol-v2/measure_neff.py",
-    "docs/research/m04-v2-viability-v5/SHA256SUMS",
-    "backend/app/learning/walkforward.py",
-    "backend/app/learning/v2_gates.py",
-    "backend/app/learning/trainer.py",
-    "backend/app/learning/export.py",
-    "backend/app/learning/labels.py",
-    "backend/app/learning/evaluation.py",
-    "backend/app/prediction/adapters/lightgbm_native.py",
-    "backend/app/prediction/transforms.py",
-    "backend/app/core/bet.py",
-    "backend/app/validation/claimstats.py",
-    "scripts/walkforward.py",
-    "backend/app/validation/viability.py",
-    "scripts/viability.py",
-)
-DOCS = "; ".join(f"{p} sha256 {hashlib.sha256((ROOT / p).read_bytes()).hexdigest()}" for p in PINNED)
+PINNED = {  # frozen at certification; an allowed change keeps these and logs an erratum (§5)
+    "docs/research/2026-11-29-m04-protocol-v2.md": "6c43d511186d5578c9f741f73c5fab9fd1611a10d4d0008c87c961e351c36325",
+    "docs/research/2026-11-28-m04-protocol-v1.md": "ffed4baa1655c993c8a56123db256318214f5b5523d05edc998174275f846282",
+    "docs/research/2026-11-29-m04-protocol-v2-calc.py": "cc939c0885ec89cd9b714a60c32f5c5ef500b35483239abc0bc922903eaac18d",
+    "docs/research/2026-11-29-m04-protocol-v2-pbo-sim.py": "36dcd954add6672a32bdf42d3710f8fceb201654def0763a5534a9cd360b12c4",
+    "docs/research/2026-11-29-m04-v2-viability.md": "36754b678c3bbf72ff33c2415cfa78d39b090eba081cbfdd75f5eee63475e836",
+    "docs/research/m04-protocol-v2/b0.json": "b11b0d640f2db0157fe65f325571a8a07454aa37e0267597fbb2667b9400229f",
+    "docs/research/m04-protocol-v2/aa.json": "6efc1f0bf459ce8ce9b12afa501855cff63d4104393f1a4fc6a1837159b47400",
+    "docs/research/m04-protocol-v2/export-hd-xau-v5.json": "bf68781d0c98ee9e624cbfe9d0a4cc0dcc03683a2753c8a185a4a6e53f73af5a",
+    "docs/research/m04-protocol-v2/neff-hd-xau-v5.json": "6ab4d86a69988b6d3a48538e4ec92c9c63b836a54b6df4798edccfdb74a2c977",
+    "docs/research/m04-protocol-v2/measure_neff.py": "c0a9ab8fceaefe57d6608c8b4d519781bee5e86d46cc53a18ad05e37aa765375",
+    "docs/research/m04-v2-viability-v5/SHA256SUMS": "e0cb6a680a35f7c2cf3fe747823b4c83e11d982689972c236f6e58361ce93705",
+    "backend/app/learning/walkforward.py": "de02e1d919185abec75152c4d20a88051b8f86f70f54a0aa78a039ebb6debd85",
+    "backend/app/learning/v2_gates.py": "2bd6fbbc1150e82d50bed297c322bc0620e0ff570d0a32fd2aae67dfa6a5245e",
+    "backend/app/learning/trainer.py": "b26fb0f1948f0b46da37e08308fef038cab8a38cb9e57e9abd1a938fd1008919",
+    "backend/app/learning/export.py": "4043de8f515ded59102584b47a985fde59cd92f571060bc5284536dd1a369052",
+    "backend/app/learning/labels.py": "bd0d1a0d8417df06c72654c3cd02a4dfbf57914d1fd88c79f65eda70f3d1aeed",
+    "backend/app/learning/evaluation.py": "a0ed444cf8f5884fe3c090ad450a4b98d468872f09ba414189b30ab8b8a81ebb",
+    "backend/app/prediction/adapters/lightgbm_native.py": "590babfe20f41a180a78916b64adb7b399eabdb5d1edb0316d51459e9fb248d3",
+    "backend/app/prediction/transforms.py": "701924f7531f3252d39a8881f28e542328ea0666beef207e1154f776eb5a1cc3",
+    "backend/app/core/bet.py": "fd90d97037257823764f5f7ca7656ba93f105a267075f8b3081a60ba89690a7e",
+    "backend/app/validation/claimstats.py": "2518e8c4aeae2a407cacba174ccbf2b20d52e7896ad74e5ba85b0e7a0d108c5f",
+    "scripts/walkforward.py": "c21c62be6d1e0fdc556ebd0bcd0b7b3f9e8b770de3f9c690d004efc64b338178",
+    "backend/app/validation/viability.py": "623598093e0b3f9600ef38194ab11d0a56fba88f38d35074003f39c1a27bd1e7",
+    "scripts/viability.py": "fa2a65e7418f77c5f6dcb8782af076b18f1fb8a460fc1bc3c0921a0217112359",
+}
+DOCS = "; ".join(f"{p} sha256 {digest}" for p, digest in PINNED.items())
 
 
 def v(name: str, value: str, why: str) -> ProtocolValue:

@@ -21,6 +21,20 @@ CALC = RESEARCH / "2026-11-29-m04-protocol-v2-calc.py"
 COUNTED_EXPORT = "e8cc4ed499935acc59bf1bb7507ba857a32c9346c858a8ed66e6c74d15c96442"
 
 
+ERRATA: dict[str, str] = {}
+"""Pinned files allowed to differ from their frozen pin after the hash (protocol v2 §5):
+path -> the erratum on #132 that logs the change. Empty until an allowed change lands."""
+
+
+def test_every_pinned_file_matches_its_frozen_pin_or_has_an_erratum() -> None:
+    pins = runpy.run_path(str(BUILD), run_name="protocol_v2_build")["PINNED"]
+    root = Path(__file__).parents[3]
+    drift = sorted(p for p, digest in pins.items()
+                   if hashlib.sha256((root / p).read_bytes()).hexdigest() != digest
+                   and p not in ERRATA)  # fmt: skip
+    assert not drift, f"pinned files changed with no erratum: {drift}"
+
+
 def test_the_committed_record_is_what_the_builder_emits() -> None:
     ns = runpy.run_path(str(BUILD), run_name="protocol_v2_build")
     assert canonical_json(ns["PROTOCOL"]) + b"\n" == RECORD.read_bytes()

@@ -1,0 +1,169 @@
+{
+ "content_hash": "sha256:e8cc4ed499935acc59bf1bb7507ba857a32c9346c858a8ed66e6c74d15c96442",
+ "dataset": "xau-m15-h1x12-k550 v1",
+ "data_source": "histdata-xauusd-eudst",
+ "dataset_version": "hd-xau-v5",
+ "code": "main 1fa47f3, fresh Colab VM, 2026-11-29",
+ "lines": 315615,
+ "folds": 21,
+ "label_stats": [
+  {
+   "era": "all",
+   "rows": 315694,
+   "missing": 24039,
+   "dual_touch_count": 79,
+   "dual_touch_rate": "0.000271",
+   "flat_share": "0.491947"
+  },
+  {
+   "era": "development",
+   "rows": 315645,
+   "missing": 23990,
+   "dual_touch_count": 79,
+   "dual_touch_rate": "0.000271",
+   "flat_share": "0.491947"
+  },
+  {
+   "era": "holdout",
+   "rows": 49,
+   "missing": 49,
+   "dual_touch_count": 0,
+   "dual_touch_rate": null,
+   "flat_share": null
+  }
+ ],
+ "provisional_export": {
+  "content_hash": "sha256:1211dc9e3b2deb8cae1f6e16de146db4b71f3f1713f25823875bab5ea4ff5c67",
+  "note": "pre-#196 code, old source key on every row; the B0 feature decision was made on it",
+  "per_test_fold_identical": true
+ },
+ "per_test_fold": {
+  "0": {
+   "first": "2012-12-31",
+   "last": "2013-07-01",
+   "rows": 11724,
+   "labelled": 11078
+  },
+  "1": {
+   "first": "2013-07-01",
+   "last": "2013-12-30",
+   "rows": 11699,
+   "labelled": 11086
+  },
+  "2": {
+   "first": "2013-12-30",
+   "last": "2014-06-30",
+   "rows": 11601,
+   "labelled": 10951
+  },
+  "3": {
+   "first": "2014-06-30",
+   "last": "2014-12-29",
+   "rows": 11728,
+   "labelled": 11099
+  },
+  "4": {
+   "first": "2014-12-29",
+   "last": "2015-06-29",
+   "rows": 11694,
+   "labelled": 11066
+  },
+  "5": {
+   "first": "2015-06-29",
+   "last": "2015-12-28",
+   "rows": 11735,
+   "labelled": 11070
+  },
+  "6": {
+   "first": "2015-12-28",
+   "last": "2016-06-27",
+   "rows": 11687,
+   "labelled": 11094
+  },
+  "7": {
+   "first": "2016-06-27",
+   "last": "2016-12-23",
+   "rows": 11835,
+   "labelled": 10441
+  },
+  "8": {
+   "first": "2016-12-26",
+   "last": "2017-06-26",
+   "rows": 11634,
+   "labelled": 10598
+  },
+  "9": {
+   "first": "2017-06-26",
+   "last": "2017-12-22",
+   "rows": 11847,
+   "labelled": 11375
+  },
+  "10": {
+   "first": "2017-12-25",
+   "last": "2018-06-25",
+   "rows": 11647,
+   "labelled": 11007
+  },
+  "11": {
+   "first": "2018-06-25",
+   "last": "2018-12-24",
+   "rows": 11850,
+   "labelled": 11418
+  },
+  "12": {
+   "first": "2018-12-24",
+   "last": "2019-06-24",
+   "rows": 11531,
+   "labelled": 10640
+  },
+  "13": {
+   "first": "2019-06-24",
+   "last": "2019-12-23",
+   "rows": 11836,
+   "labelled": 11409
+  },
+  "14": {
+   "first": "2019-12-23",
+   "last": "2020-06-22",
+   "rows": 11576,
+   "labelled": 10811
+  },
+  "15": {
+   "first": "2020-06-22",
+   "last": "2020-12-21",
+   "rows": 11772,
+   "labelled": 11224
+  },
+  "16": {
+   "first": "2020-12-21",
+   "last": "2021-06-21",
+   "rows": 11516,
+   "labelled": 10714
+  },
+  "17": {
+   "first": "2021-06-21",
+   "last": "2021-12-20",
+   "rows": 11846,
+   "labelled": 11423
+  },
+  "18": {
+   "first": "2021-12-20",
+   "last": "2022-06-20",
+   "rows": 11693,
+   "labelled": 11003
+  },
+  "19": {
+   "first": "2022-06-20",
+   "last": "2022-12-19",
+   "rows": 11856,
+   "labelled": 11329
+  },
+  "20": {
+   "first": "2022-12-19",
+   "last": "2023-06-19",
+   "rows": 9407,
+   "labelled": 3248
+  }
+ },
+ "command": "scripts/walkforward.py export --version hd-xau-v5 --start 2010-01-01 --end 2023-11-28 --horizon-bars 12 --k 5.5 --train-days 1095 --test-days 182 --dataset-id xau-m15-h1x12-k550 --dataset-version 1"
+}

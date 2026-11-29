@@ -10,8 +10,9 @@ The run uses 2,520 trading days (20 six-month windows of 126 days) and PBO by CS
 S = 16 (`app.validation.claimstats.pbo_cscv`, the pinned implementation). It reports the
 share of 200 draws with PBO > 0.2, v1's gate, which would fail the pair.
 
-A control pair, one good config and one with zero edge, shows the same procedure does not
-fail when the configs really differ.
+A control pair, one good config and one with zero edge, is run the same way. It also
+fails in some draws, which is part of the case: with two configs, PBO is noisy. The sim
+uses N = 2; G5 would see up to 8 configs.
 
 Run: `uv run python docs/research/2026-11-29-m04-protocol-v2-pbo-sim.py`.
 """
