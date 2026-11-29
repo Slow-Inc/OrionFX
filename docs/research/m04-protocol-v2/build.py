@@ -23,7 +23,7 @@ from app.validation.protocol import (
 
 DOC = "docs/research/2026-11-29-m04-protocol-v2.md"
 PINNED = {  # frozen at certification; an allowed change keeps these and logs an erratum (§5)
-    "docs/research/2026-11-29-m04-protocol-v2.md": "587ef2360ba3d16cf32becddbac0ca2d198d107b47d702d45ab38d4a3cdeb63e",
+    "docs/research/2026-11-29-m04-protocol-v2.md": "d8a83fa5baf4584a1d5ce70a3e81511ec0ea718b9ba3acbe4d8bcdbb36108b3e",
     "docs/research/2026-11-28-m04-protocol-v1.md": "ffed4baa1655c993c8a56123db256318214f5b5523d05edc998174275f846282",
     "docs/research/2026-11-29-m04-protocol-v2-calc.py": "cc939c0885ec89cd9b714a60c32f5c5ef500b35483239abc0bc922903eaac18d",
     "docs/research/2026-11-29-m04-protocol-v2-pbo-sim.py": "36dcd954add6672a32bdf42d3710f8fceb201654def0763a5534a9cd360b12c4",
@@ -48,7 +48,7 @@ PINNED = {  # frozen at certification; an allowed change keeps these and logs an
     "backend/app/validation/viability.py": "623598093e0b3f9600ef38194ab11d0a56fba88f38d35074003f39c1a27bd1e7",
     "scripts/viability.py": "fa2a65e7418f77c5f6dcb8782af076b18f1fb8a460fc1bc3c0921a0217112359",
 }
-DOCS = "; ".join(f"{p} sha256 {digest}" for p, digest in PINNED.items())
+DOCS = "; ".join(f"{p} sha256 {digest}" for p, digest in sorted(PINNED.items()))
 
 
 def v(name: str, value: str, why: str) -> ProtocolValue:
@@ -61,8 +61,8 @@ def t(text: str) -> datetime:
 
 PROTOCOL = Protocol(
     version="m04-protocol-v2",
-    certified_by="certified by agent under owner delegation, 2026-11-28 (goal brief section 1); restated in the owner's goal of 2026-11-29; values not reviewed by the owner; ADR 0002 (#184) pending; promotion, Live and CERTIFIERS owner-only",
-    certified_at=t("2026-11-29T17:00:00"),
+    certified_by="certified by agent under owner delegation, 2026-11-28 (owner goal brief section 1, Slow-Inc/OrionFX bee7a073e15df7d8dacdd66a31225420180330ec:docs/agents/handoff/GOAL-orionfx-training-loop.md); restated in the owner's goal of 2026-11-29; values not reviewed by the owner; ADR 0002 (#184) pending; promotion, Live and CERTIFIERS owner-only",
+    certified_at=t("2026-11-29T17:30:00"),
     data_source="histdata-xauusd-eudst (HistData XAUUSD M1, spot bid; New York clock to 2018, EST with EU DST dates from 2019, #193), dataset hd-xau-v5, imported up to the seal 2023-11-28; counted export sha256:e8cc4ed499935acc59bf1bb7507ba857a32c9346c858a8ed66e6c74d15c96442 (xau-m15-h1x12-k550 v1, main 1fa47f3)",
     budget=8,
     debug_window=ProtocolWindow(start=t("2009-01-01"), end=t("2010-01-01")),

@@ -30,6 +30,21 @@ of the same file fails again. Empty until an allowed change lands."""
 def test_every_pinned_file_matches_its_frozen_pin_or_has_an_erratum() -> None:
     pins = runpy.run_path(str(BUILD), run_name="protocol_v2_build")["PINNED"]
     root = Path(__file__).parents[3]
+    must = {
+        "backend/app/learning/v2_gates.py",
+        "backend/app/learning/walkforward.py",
+        "backend/app/learning/trainer.py",
+        "backend/app/learning/export.py",
+        "backend/app/learning/labels.py",
+        "backend/app/learning/evaluation.py",
+        "backend/app/prediction/adapters/lightgbm_native.py",
+        "backend/app/validation/claimstats.py",
+        "scripts/walkforward.py",
+        "docs/research/2026-11-29-m04-protocol-v2.md",
+        "docs/research/m04-protocol-v2/b0.json",
+        "docs/research/m04-protocol-v2/aa.json",
+    }
+    assert must <= set(pins) and len(pins) == 24
     drift = sorted(p for p, digest in pins.items()
                    if hashlib.sha256((root / p).read_bytes()).hexdigest() != digest
                    and hashlib.sha256((root / p).read_bytes()).hexdigest()
