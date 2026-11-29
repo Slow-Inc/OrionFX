@@ -75,7 +75,7 @@ def test_a_model_refusal_is_a_failed_window_and_fails_g1a() -> None:
     r = _result(refused_folds={"3": MODEL_REFUSAL})
     r["per_window"]["3"]["skill"] = 0.0  # scored with the prior
     g = walk_forward_verdict(r)["gates"]["G1a"]
-    assert not g["pass"] and not g["floor_ok"]
+    assert not g["pass"] and not g["floor_ok"] and g["model_refused"] == ["3"]
 
 
 def test_an_unknown_refusal_message_fails_closed_as_a_model_refusal() -> None:
@@ -179,6 +179,36 @@ def test_thin_windows_can_leave_too_few_covered_and_are_still_reported() -> None
     v = walk_forward_verdict(r)
     assert v["status"] == "not covered" and v["gates"]["G1a"]["covered"] == 14
     assert v["gates"]["G1a"]["thin"] == ["0", "1", "2", "3", "4", "5"]
+    assert v["gates"]["G1a"]["thin_bound"] == THIN_SHARE * 160
+
+
+def test_a_model_refusal_is_reported_when_thin_windows_leave_too_few_covered() -> None:
+    """The not-covered branch carries the same detail as the covered one, so a model
+    refusal on a thin window is never hidden by the status."""
+    r = _result(refused_folds={"0": MODEL_REFUSAL})
+    for k in range(6):
+        r["per_window"][str(k)]["ece"]["n_eff"] = 50
+    g = walk_forward_verdict(r)["gates"]["G1a"]
+    assert g["status"] == "not covered" and g["model_refused"] == ["0"]
+
+
+def test_a_full_size_model_refusal_is_reported_when_data_refusals_leave_too_few() -> None:
+    """Six data refusals leave 14 covered; the model-refused window is not thin, so its
+    report cannot come from the thin list."""
+    data = "too few train rows for a purged early-stopping slice"
+    refused = {str(k): data for k in range(6)} | {"10": MODEL_REFUSAL}
+    g = walk_forward_verdict(_result(refused_folds=refused))["gates"]["G1a"]
+    assert g["status"] == "not covered" and g["covered"] == 14
+    assert g["thin"] == [] and g["model_refused"] == ["10"]
+
+
+def test_every_window_data_refused_is_not_covered_with_no_bound() -> None:
+    data = "too few train rows for a purged early-stopping slice"
+    r = _result(refused_folds={str(k): data for k in range(20)})
+    v = walk_forward_verdict(r)
+    g = v["gates"]["G1a"]
+    assert v["status"] == "not covered" and g["covered"] == 0
+    assert g["thin"] == [] and g["thin_bound"] == 0.0 and g["model_refused"] == []
 
 
 def test_g2b_ignores_refused_windows_and_checks_each_covered_window() -> None:
