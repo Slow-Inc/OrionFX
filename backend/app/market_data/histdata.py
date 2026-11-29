@@ -40,8 +40,9 @@ change falls while the market is closed (the US ones on a Sunday 01:00-03:00 New
 EU ones at 01:00 UTC on a Sunday), so an ambiguous or non-existent local time is a data
 error and refuses the file.
 
-**The clock was verified on XAUUSD only.** XAGUSD and EURUSD are read with the same rule,
-[PROPOSED] until a per-symbol price cross-check against Dukascopy confirms it (#215).
+**The same clock holds for XAGUSD and EURUSD.** A per-symbol price cross-check against
+Dukascopy (2026-11-30, #215) found shift 0 best on every day compared, including US/EU
+mismatch days in 2020-2022 and days in 2013 and 2018.
 
 There is no spread column (`spread` is None, so
 the backtest's stressed spread applies), and the volume column is 0 (`volume` is None
@@ -71,6 +72,7 @@ from app.market_data._http import USER_AGENT, FetchFailed, http_request, write_a
 from app.market_data.port import M1Bar
 
 __all__ = [
+    "DEFAULT_SYMBOL",
     "GET_URL",
     "HISTDATA_SYMBOLS",
     "MAX_ZIP",
