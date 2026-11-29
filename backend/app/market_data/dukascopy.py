@@ -6,13 +6,14 @@ fill, fetched serially because it throttles hard
 (`docs/research/2026-11-28-dukascopy-terms.md` keeps the terms as history). Raw files are
 cached under the gitignored `data/historical/dukascopy/` and never committed.
 
-Format (the public datafeed, as decoded by the common open-source readers; **[PROPOSED]
-until checked against a known day's price**, see `PRICE_DIVISOR`):
+Format (the public datafeed, as decoded by the common open-source readers; each symbol's
+price scale is verified on a known day before it is listed in `PRICE_DIVISORS`):
 - One file per UTC day and side: `.../datafeed/XAUUSD/{year}/{month-1:02}/{day:02}/
   {BID|ASK}_candles_min_1.bi5`. The month in the path is **0-based**.
 - The file is LZMA ("alone" format) compressed; empty means no data that day.
 - Records are 24 bytes, big-endian: int32 seconds since the start of the UTC day, then
-  int32 open, close, low, high in units of 1/`PRICE_DIVISOR`, then float32 volume.
+  int32 open, close, low, high in units of 1/divisor, a per-symbol scale
+  (`PRICE_DIVISORS`; XAUUSD 1/1000), then float32 volume.
 
 The source (`DukascopyM1Source`):
 - OHLC are **bid**, timestamps UTC, as live bars are built from bid ticks.
@@ -39,11 +40,12 @@ import math
 import re
 import struct
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from types import MappingProxyType
 
 from app.market_data._http import USER_AGENT, FetchFailed, http_request, write_atomic
 from app.market_data.port import M1Bar
@@ -51,6 +53,7 @@ from app.market_data.session import SATURDAY
 
 __all__ = [
     "PRICE_DIVISOR",
+    "PRICE_DIVISORS",
     "USER_AGENT",
     "Candle",
     "DukascopyFetcher",
@@ -59,11 +62,21 @@ __all__ = [
     "check_day",
     "day_url",
     "decode_candles",
+    "price_divisor",
 ]
 
 BASE = "https://datafeed.dukascopy.com/datafeed"
 PRICE_DIVISOR = 1000
-"""XAUUSD prices are stored as integers of 1/1000 [PROPOSED: verify on a known day]."""
+"""XAUUSD prices are stored as integers of 1/1000. Verified by the price cross-check on
+PR #194 (issuecomment-7252365715): Dukascopy bid closes decoded at 1/1000 match HistData's
+with median |diff| 0.000 on 2020-03-10, 2020-04-07, 2020-10-27 and 2021-03-16."""
+PRICE_DIVISORS: Mapping[str, int] = MappingProxyType(
+    {"XAUUSD": PRICE_DIVISOR, "XAGUSD": 1000, "EURUSD": 100_000}
+)
+"""Each symbol's price scale, read-only and listed only once verified on a known day (#205):
+XAGUSD opens at 21.083 on 2022-06-15 at 1/1000; EURUSD at 1.30791 on 2012-03-14 at
+1/100000 (at 1/1000 it read 130.791). A symbol not listed is refused, never decoded at a
+guessed scale."""
 RECORD = struct.Struct(">5if")
 MAX_RECORDS = 24 * 60
 """A day file holds at most one candle per minute."""
@@ -98,7 +111,17 @@ def day_url(symbol: str, side: str, day: date) -> str:
     )
 
 
-def decode_candles(raw: bytes, day: date) -> list[Candle]:
+def price_divisor(symbol: str) -> int:
+    """The verified price scale of a symbol's day files; an unlisted symbol fails closed."""
+    try:
+        return PRICE_DIVISORS[symbol]
+    except KeyError:
+        raise ValueError(f"{symbol!r} has no verified price scale (PRICE_DIVISORS, #205)") from None
+
+
+def decode_candles(raw: bytes, day: date, *, divisor: int) -> list[Candle]:
+    """A day file's candles at `divisor`, the symbol's scale (`price_divisor`). There is no
+    default: a scale left out would decode another symbol 100x off without a signal (#205)."""
     if not raw:
         return []
     if len(raw) > MAX_RAW:
@@ -115,7 +138,7 @@ def decode_candles(raw: bytes, day: date) -> list[Candle]:
     if len(data) % RECORD.size:
         raise ValueError(f"{day}: {len(data)} bytes is not a whole number of 24-byte records")
     start = datetime(day.year, day.month, day.day, tzinfo=UTC)
-    scale = Decimal(PRICE_DIVISOR)
+    scale = Decimal(divisor)
     out: list[Candle] = []
     previous = -1
     for s, o, c, lo, h, v in RECORD.iter_unpack(data):
@@ -187,7 +210,9 @@ class DukascopyFetcher:
         if path.exists():
             return path.read_bytes()
         body = self._get(day_url(symbol, side, day))
-        decode_candles(body, day)  # cache only a file that decodes: a bad body never sticks
+        # cache only a file that decodes: a bad body never sticks. Structural check only:
+        # the prices are discarded, so any scale serves, and an unverified symbol can be probed.
+        decode_candles(body, day, divisor=1)
         write_atomic(path, body)
         return body
 
@@ -213,6 +238,10 @@ class DukascopyM1Source:
     def __init__(self, fetcher: DukascopyFetcher, symbol: str = "XAUUSD") -> None:
         self._fetcher = fetcher
         self._symbol = symbol
+        self._divisor = price_divisor(symbol)  # refuses a symbol with no verified scale
+        # Known limit (#205): only decoding is per symbol. `m1_bars` skips Saturdays and the
+        # import path (`scripts/dukascopy_import.py`) uses XAUUSD's source key and schedule,
+        # so another symbol needs its own schedule before it is imported.
 
     def m1_bars(self, start: datetime, end: datetime) -> Iterator[M1Bar]:
         day = start.astimezone(UTC).date()
@@ -223,9 +252,11 @@ class DukascopyM1Source:
             day += timedelta(days=1)
 
     def _day(self, day: date) -> Iterator[M1Bar]:
-        bid = decode_candles(self._fetcher.day_file(self._symbol, "BID", day), day)
+        bid = decode_candles(self._fetcher.day_file(self._symbol, "BID", day), day,
+                             divisor=self._divisor)  # fmt: skip
         ask = {c.open_time: c for c in
-               decode_candles(self._fetcher.day_file(self._symbol, "ASK", day), day)}  # fmt: skip
+               decode_candles(self._fetcher.day_file(self._symbol, "ASK", day), day,
+                              divisor=self._divisor)}  # fmt: skip
         for c in bid:
             if c.volume <= 0:
                 continue  # no tick in that minute

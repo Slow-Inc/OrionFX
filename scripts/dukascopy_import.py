@@ -32,6 +32,7 @@ from app.core.bet import STRESSED_COST
 from app.core.enums import Timeframe
 from app.learning.cost_log import era_costs
 from app.market_data.dukascopy import (
+    PRICE_DIVISOR,
     SIDES,
     DukascopyFetcher,
     DukascopyM1Source,
@@ -65,7 +66,8 @@ def check_reference(fetcher: DukascopyFetcher) -> None:
     """Refuse the fetch unless the reference day decodes as expected: every bid and ask
     candle well formed and inside REFERENCE_RANGE, and ask >= bid (`check_day`)."""
     sides = [
-        [c for c in decode_candles(fetcher.day_file("XAUUSD", s, REFERENCE_DAY), REFERENCE_DAY)
+        [c for c in decode_candles(fetcher.day_file("XAUUSD", s, REFERENCE_DAY), REFERENCE_DAY,
+                                  divisor=PRICE_DIVISOR)
          if c.volume > 0]
         for s in SIDES
     ]  # fmt: skip
