@@ -18,21 +18,26 @@ from statistics import NormalDist
 import numpy as np
 
 PRIOR = np.array([0.255, 0.255, 0.49])
-"""UP, DOWN, FLAT at the v2 pick (H1x12, k = 5.5) on 2022-23: 25.3% / 25.7% / 49.1%."""
-TRADING_DAYS_PER_WINDOW = 126
-"""Six months of a 5-day week, less holidays: about 126 sessions."""
-LABELLED = 0.635
-"""Share of decision points with a label over 2009-2023 (no-label 36.5%)."""
-THINNED_PER_DAY = 2
-"""One row per 12-hour horizon: two per session day."""
-WINDOWS = 20
-"""Scored windows: 21 six-month test folds from 2013 to 2023-06; the first fold's window is
-only a calibration slice, so 20 are scored."""
+"""UP, DOWN, FLAT at the v2 pick (H1x12, k = 5.5) on 2022-23: 25.3% / 25.5% / 49.3% on
+hd-xau-v5 (25.3% / 25.7% / 49.1% on v3)."""
+LABELLED = 0.918
+"""Share of decision points with a label over 2009-2023 on hd-xau-v5 (no-label 8.2%)."""
+N_EFF_WINDOW = 226
+"""Median thinned rows per scored window, measured on the hd-xau-v5 export with B0's
+features (226.5 over windows "0"-"19"; the 2023 window "19" is thin and not covered)."""
+N_EFF_POOLED = 4346
+"""Thinned rows pooled over the 20 scored windows, measured on the same export."""
+WINDOWS = 19
+"""Covered windows for the per-window tests: 21 six-month test folds from 2013 to 2023-06;
+the first is only a calibration slice, so 20 are scored, and the thin 2023 window leaves
+19 covered (k_F(19) = 14). The pooled statistics still use all 20."""
+K_F = 14
 
 
 def n_eff() -> tuple[int, int]:
-    per_window = round(TRADING_DAYS_PER_WINDOW * THINNED_PER_DAY * LABELLED)
-    return per_window, per_window * WINDOWS
+    """Measured, not modelled: the v3-era model (126 sessions x 2 x 63.5% = 160) predates
+    the #190 and #193 import fixes."""
+    return N_EFF_WINDOW, N_EFF_POOLED
 
 
 def window_skill(rng: np.random.Generator, n: int, edge: float, noise: float) -> float:
@@ -87,7 +92,7 @@ def direction_window_skill(rng: np.random.Generator, n: int, hit: float) -> floa
     return float(1 - ((model - onehot) ** 2).sum(1).mean() / ((PRIOR - onehot) ** 2).sum(1).mean())
 
 
-def sign_test_power(rng: np.random.Generator, n: int, hit: float, k_f: int = 15,
+def sign_test_power(rng: np.random.Generator, n: int, hit: float, k_f: int = K_F,
                     trials: int = 1000) -> float:  # fmt: skip
     """P(at least k_F of WINDOWS windows have positive skill) for that model."""
     wins = [sum(direction_window_skill(rng, n, hit) > 0 for _ in range(WINDOWS))
@@ -110,7 +115,7 @@ def selective_power(rng: np.random.Generator, n: int, share: float, hit: float,
 
 def main() -> None:
     per_window, pooled = n_eff()
-    print(f"n_eff: {per_window} per window, {pooled} pooled over {WINDOWS} windows")
+    print(f"n_eff: {per_window} per window (median), {pooled} pooled over 20 scored windows")
     hit = 1 - PRIOR[2]
     print(f"direction leg (UP/DOWN rows, {hit:.0%}): about {per_window * hit:.0f} per window,"
           f" {pooled * hit:.0f} pooled")  # fmt: skip
@@ -131,7 +136,7 @@ def main() -> None:
           f" {break_even_hit(0.095, 0.49):.3f}")  # fmt: skip
     print(f"independent labels per 3-year rolling train: about {3 * 252 * 2 * LABELLED:.0f}")
     for hit in (0.56, 0.59):
-        print(f"G1a sign test (15 of {WINDOWS}) for a direction-only model at hit {hit:.2f}:"
+        print(f"G1a sign test ({K_F} of {WINDOWS}) for a direction-only model at hit {hit:.2f}:"
               f" power {sign_test_power(rng, per_window, hit):.2f}")  # fmt: skip
     for share, hit in ((0.2, 0.60), (0.1, 0.62)):
         print(f"G1b for a selective model ({share:.0%} of rows at hit {hit:.2f}):"

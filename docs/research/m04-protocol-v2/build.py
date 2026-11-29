@@ -88,7 +88,7 @@ PROTOCOL = Protocol(
         v("rules", "research plus advisor review; a target is never lowered after results; any change is a new version with a reason; a version after a failure is judged only on data unread under it; no promotion, Live or real money", "ADR 0002 Decision 3, copied into this version"),
     ],
     gates=[
-        v("G1", "(a) pooled 3-class Brier skill LB > 0; >= k_F covered scored windows positive (sign test p < 0.05; 20 -> 15); no window below -0.03. (b) direction skill on UP/DOWN rows, p_up/(p_up+p_down) vs the train prior UP share, pooled LB > 0", "n_eff ~160 per window; a FLAT-only model passes (a) without (b); 2026-11-29-m04-protocol-v2-calc.py"),
+        v("G1", "(a) pooled 3-class Brier skill LB > 0; >= k_F covered scored windows positive (sign test p < 0.05; 20 -> 15, 19 -> 14); no window below -0.03. (b) direction skill on UP/DOWN rows, p_up/(p_up+p_down) vs the train prior UP share, pooled LB > 0", "thinned n_eff measured on hd-xau-v5 with B0 features: median 226 per window, 4346 pooled; a FLAT-only model passes (a) without (b); 2026-11-29-m04-protocol-v2-calc.py"),
         v("G2", "class-wise ECE_sweep on the thinned sample: pooled <= floor q50 + 0.02; each covered window <= its floor q50 + 0.04; net edge per trade (side*move - cost)/d LB > 0 with >= 300 trades", "v1 materiality kept; floors at the real n_eff"),
         v("G3", "system net expectancy per trade LB > 0 at stressed cost, real exits", "economic gate; needs k-versioned model support in the system tier"),
         v("G4", "deflated Sharpe >= 0.95 on daily P&L, N = counted configs run", "carries the selection correction, G5 being a diagnostic"),
