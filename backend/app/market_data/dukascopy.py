@@ -243,6 +243,11 @@ class DukascopyM1Source:
         # import path (`scripts/dukascopy_import.py`) uses XAUUSD's source key and schedule,
         # so another symbol needs its own schedule before it is imported.
 
+    @property
+    def symbol(self) -> str:
+        """The symbol this source feeds; `import_history` checks it against the key (#207)."""
+        return self._symbol
+
     def m1_bars(self, start: datetime, end: datetime) -> Iterator[M1Bar]:
         day = start.astimezone(UTC).date()
         last = (end.astimezone(UTC) - timedelta(microseconds=1)).date()

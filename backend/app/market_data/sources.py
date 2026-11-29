@@ -34,6 +34,10 @@ is a converted export read through the generic CSV format. `firstrate-gc` is Fir
 ratio-adjusted continuous GC 1-minute series: gold futures trades as a proxy for spot
 XAUUSD, kept for reference. Its prices are not tradable spot levels.
 
+`dukascopy-xagusd` is Dukascopy's XAGUSD M1 datafeed, a **data-only** cross-market source
+(`DATA_ONLY_SOURCES`, #207): its bars are features and never traded. `SOURCE_SYMBOLS` binds
+each real-market key to its symbol, and `import_history` refuses a mismatch.
+
 `SEALED_FROM` keeps the holdout and the unread slice (protocol v1, #132) out of every
 recording, export and statistic (`require_unsealed`). Fixed on 2026-11-28 by the
 protocol's length rule (L = 30 months), before any statistic read the data. [PROPOSED]:
@@ -52,11 +56,13 @@ from app.market_data.session import CME_GLOBEX_GC, XAUUSD_NY_1700, SessionSchedu
 from app.storage.db import transaction
 
 __all__ = [
+    "DATA_ONLY_SOURCES",
     "HOLDOUT",
     "NO_TRADE_FILL",
     "RETIRED_SOURCES",
     "SEALED_FROM",
     "SOURCE_SCHEDULES",
+    "SOURCE_SYMBOLS",
     "UNREAD_SLICE",
     "HoldoutToken",
     "Sealed",
@@ -73,8 +79,25 @@ SOURCE_SCHEDULES: Mapping[str, SessionSchedule] = {
     "dukascopy-xauusd": XAUUSD_NY_1700,  # [PROPOSED] broker-style; checked by audit on import
     "histdata-xauusd": XAUUSD_NY_1700,  # [PROPOSED] the pre-#193 clock; retired (#195)
     "histdata-xauusd-eudst": XAUUSD_NY_1700,  # [PROPOSED] the #193 clock: see histdata.py
+    # XAGUSD: no trade 21:00-22:00 UTC on 2022-06-15 (17:00-18:00 New York), the metals break
+    "dukascopy-xagusd": XAUUSD_NY_1700,  # [PROPOSED] one day checked (#207); audit on import
 }
-"""XAUUSD session schedule per data source."""
+"""Session schedule per data source (XAUUSD, and the data-only symbols)."""
+
+SOURCE_SYMBOLS: Mapping[str, str] = {
+    "dukascopy-xauusd": "XAUUSD",
+    "histdata-xauusd": "XAUUSD",
+    "histdata-xauusd-eudst": "XAUUSD",
+    "firstrate-gc": "XAUUSD",  # stored as XAUUSD: GC futures as a spot proxy
+    "dukascopy-xagusd": "XAGUSD",
+}
+"""The symbol each real-market source carries. `import_history` refuses an import whose
+symbol, or whose source's own symbol, is not its key's (#207): a key names one feed's
+rules (schedule, fill, seal), so another symbol's bars must never be stored under it."""
+
+DATA_ONLY_SOURCES: frozenset[str] = frozenset({"dukascopy-xagusd"})
+"""Cross-market sources whose symbols are features only and can never be traded (v3
+proposal item 2, #207). Trading stays XAUUSD-only (#121)."""
 
 RETIRED_SOURCES: frozenset[str] = frozenset({"histdata-xauusd"})
 """Keys whose import rule the code no longer implements (#195): versions bound to them
@@ -86,6 +109,7 @@ NO_TRADE_FILL: Mapping[str, timedelta] = {
     "dukascopy-xauusd": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
     "histdata-xauusd": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
     "histdata-xauusd-eudst": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
+    "dukascopy-xagusd": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
 }
 """The longest run of open-session minutes with no bar that a source's import fills as
 "no trade": a flat bar at the previous close, volume 0. Only a source that omits no-trade
@@ -102,6 +126,7 @@ SEALED_FROM: Mapping[str, datetime] = {
     "histdata-xauusd": UNREAD_SLICE[0],
     "histdata-xauusd-eudst": UNREAD_SLICE[0],
     "firstrate-gc": UNREAD_SLICE[0],
+    "dukascopy-xagusd": UNREAD_SLICE[0],
 }
 """Per real-market data source: nothing at or after this instant may be recorded, exported
 or read by a statistic until a recorded protocol step opens the holdout. The generic
