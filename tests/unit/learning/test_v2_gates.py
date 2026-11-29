@@ -9,7 +9,7 @@ import pytest
 from app.learning import trainer
 from app.learning.v2_gates import (
     DATA_REFUSALS,
-    MIN_WINDOW_N_EFF,
+    THIN_SHARE,
     k_f,
     no_edge,
     walk_forward_verdict,
@@ -138,20 +138,21 @@ def test_a_data_refusal_is_not_covered_and_k_f_is_recomputed() -> None:
     assert walk_forward_verdict(thin)["status"] == "not covered"
 
 
-def test_a_window_thinner_than_half_the_design_n_eff_is_not_covered() -> None:
-    """The floor (-0.03) and the G2b margin were set for about 160 thinned rows per window.
-    A window below MIN_WINDOW_N_EFF (a data gap, e.g. 2023 H1) is not covered: it leaves
-    the window tests and G2b like a data refusal, and k_F is recomputed."""
-    assert MIN_WINDOW_N_EFF == 80
+def test_a_window_thinner_than_half_the_median_n_eff_is_not_covered() -> None:
+    """The fixture's windows have n_eff 160, so the bound is 80. A window below it (a data
+    gap, e.g. 2023 H1) is not covered: it leaves the window tests and G2b like a data
+    refusal, and k_F is recomputed."""
+    bound = THIN_SHARE * 160
     r = _result()
-    r["per_window"]["19"]["ece"]["n_eff"] = 79
+    r["per_window"]["19"]["ece"]["n_eff"] = bound - 1
     r["per_window"]["19"]["skill"] = -0.2  # below the floor, but not covered
     r["per_window"]["19"]["ece"]["ece_sweep"] = 0.5  # would fail G2b if judged
     v = walk_forward_verdict(r)
     g = v["gates"]["G1a"]
     assert g["covered"] == 19 and g["k_f"] == k_f(19) and g["thin"] == ["19"]
+    assert g["thin_bound"] == bound
     assert g["pass"] and v["gates"]["G2b"]["pass"] and v["status"] == "pass"
-    r["per_window"]["19"]["ece"]["n_eff"] = 80  # at the bound: covered and judged
+    r["per_window"]["19"]["ece"]["n_eff"] = bound  # at the bound: covered and judged
     v = walk_forward_verdict(r)
     assert not v["gates"]["G1a"]["pass"] and not v["gates"]["G2b"]["pass"]
 
@@ -159,9 +160,16 @@ def test_a_window_thinner_than_half_the_design_n_eff_is_not_covered() -> None:
 def test_a_model_refusal_fails_g1a_even_on_a_thin_window() -> None:
     """Fail-closed: the refusal is the fit's, so thinness does not excuse it."""
     r = _result(refused_folds={"19": MODEL_REFUSAL})
-    r["per_window"]["19"]["ece"]["n_eff"] = 79
+    r["per_window"]["19"]["ece"]["n_eff"] = 10
     g = walk_forward_verdict(r)["gates"]["G1a"]
     assert g["thin"] == ["19"] and g["covered"] == 19 and not g["pass"]
+
+
+def test_a_data_refused_window_is_not_reported_thin_nor_counted_in_the_median() -> None:
+    r = _result(refused_folds={"4": "too few train rows for a purged early-stopping slice"})
+    r["per_window"]["4"]["ece"]["n_eff"] = 1
+    g = walk_forward_verdict(r)["gates"]["G1a"]
+    assert g["thin"] == [] and g["covered"] == 19 and g["thin_bound"] == THIN_SHARE * 160
 
 
 def test_thin_windows_can_leave_too_few_covered_and_are_still_reported() -> None:
