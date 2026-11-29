@@ -23,6 +23,7 @@ from app.core.enums import Timeframe
 from app.core.time import TIMEFRAME_DURATION
 from app.market_data.histdata import (
     GET_URL,
+    HISTDATA_SYMBOLS,
     MAX_ZIP,
     USER_AGENT,
     FetchFailed,
@@ -33,13 +34,15 @@ from app.market_data.histdata import (
     read_csv_member,
 )
 from app.market_data.history import import_history
-from app.market_data.session import XAUUSD_NY_1700
+from app.market_data.session import FX_NY_1700, XAUUSD_NY_1700
 from app.market_data.sources import (
+    DATA_ONLY_SOURCES,
     HOLDOUT,
     NO_TRADE_FILL,
     RETIRED_SOURCES,
     SEALED_FROM,
     SOURCE_SCHEDULES,
+    SOURCE_SYMBOLS,
     UNREAD_SLICE,
     Sealed,
     SourceConflict,
@@ -252,7 +255,7 @@ def test_regression_195_the_old_clocks_key_imports_nothing(
 
 def test_the_import_script_uses_the_193_key() -> None:
     script = runpy.run_path(str(Path(__file__).parents[2] / "scripts" / "histdata_import.py"))
-    assert script["SOURCE"] == SOURCE and SOURCE not in RETIRED_SOURCES
+    assert script["SOURCES"]["XAUUSD"] == SOURCE and SOURCE not in RETIRED_SOURCES
 
 
 def _day_rows(day: date, break_est: tuple[int, int]) -> list[tuple[datetime, float]]:
@@ -445,3 +448,98 @@ def test_regression_a_rerun_from_inside_a_closure_is_not_a_backward_extension(
                   end=datetime(2022, 7, 7, 4, tzinfo=UTC), clock=lambda: LATER)  # fmt: skip
     imp()
     imp()  # refused before the fix: "hd-rerun starts at 2022-07-06 22:00"
+
+
+# --- per symbol (#215) ---------------------------------------------------------------------
+
+
+def test_regression_215_the_fetcher_and_source_serve_a_cross_market_symbol(tmp_path: Path) -> None:
+    """XAGUSD's page, form, cache path and CSV member carry its own symbol; XAUUSD's are
+    unchanged (the defaults above)."""
+    rows = [(datetime(2019, 1, 2, 9), 15.5)]
+    zipped = _zip({"DAT_ASCII_XAGUSD_M1_2019.csv": _csv(rows)})
+    site, slept = FakeSite({"2019": zipped}), []
+    fetcher = HistDataFetcher(tmp_path, transport=site, sleep=slept.append, symbol="XAGUSD")
+    assert fetcher.fetch(Period(2019)) == zipped
+    assert site.calls[0][1].endswith("/1-minute-bar-quotes/xagusd/2019")
+    assert site.calls[1][3]["fxpair"] == "XAGUSD"
+    assert (tmp_path / "XAGUSD" / "HISTDATA_XAGUSD_M1_2019.zip").read_bytes() == zipped
+    (bar,) = HistDataM1Source(tmp_path, symbol="XAGUSD").m1_bars(
+        datetime(2019, 1, 1, tzinfo=UTC), datetime(2020, 1, 1, tzinfo=UTC))  # fmt: skip
+    assert bar.open == D("15.500")
+    assert HistDataM1Source(tmp_path).periods() == []  # XAUUSD's cache is separate
+
+
+def test_regression_215_an_unlisted_symbol_is_refused() -> None:
+    with pytest.raises(ValueError, match="HistData symbol"):
+        HistDataM1Source(Path("unused"), symbol="USDJPY")
+    with pytest.raises(ValueError, match="HistData symbol"):
+        HistDataFetcher(Path("unused"), transport=FakeSite({}), sleep=[].append, symbol="usd")
+
+
+@pytest.mark.parametrize(
+    ("key", "symbol", "schedule"),
+    [("histdata-xagusd-eudst", "XAGUSD", XAUUSD_NY_1700),
+     ("histdata-eurusd-eudst", "EURUSD", FX_NY_1700)],
+)  # fmt: skip
+def test_regression_215_cross_market_histdata_keys_are_sealed_and_data_only(
+    key: str, symbol: str, schedule: object
+) -> None:
+    assert SOURCE_SYMBOLS[key] == symbol and key in DATA_ONLY_SOURCES
+    assert SOURCE_SCHEDULES[key] is schedule
+    assert SEALED_FROM[key] == SEALED_FROM["histdata-xauusd-eudst"]
+    assert NO_TRADE_FILL[key] == NO_TRADE_FILL["histdata-xauusd-eudst"]
+
+
+def test_regression_215_the_import_script_maps_each_symbol_to_its_key() -> None:
+    script = runpy.run_path(str(Path(__file__).parents[2] / "scripts" / "histdata_import.py"))
+    assert set(script["SOURCES"]) == set(HISTDATA_SYMBOLS) == {"XAUUSD", "XAGUSD", "EURUSD"}
+    for symbol, key in script["SOURCES"].items():
+        assert SOURCE_SYMBOLS[key] == symbol and key not in RETIRED_SOURCES
+
+
+@pytest.mark.parametrize(
+    ("symbol", "key", "break_est"),
+    [("XAGUSD", "histdata-xagusd-eudst", (17, 18)),  # the metals break, 17:00-18:00 NY
+     ("EURUSD", "histdata-eurusd-eudst", None)],  # 24-hour FX on a Wednesday: no break
+)  # fmt: skip
+def test_regression_215_a_cross_market_day_imports_and_fits_its_schedule(
+    conn: sqlite3.Connection, tmp_path: Path, symbol: str, key: str,
+    break_est: tuple[int, int] | None,
+) -> None:  # fmt: skip
+    """A synthetic summer day under the #193 clock lands on the key's schedule. This checks
+    the wiring (cache, member, key, schedule), not that the real files use that clock."""
+    day = date(2022, 7, 6)
+    rows = _day_rows(day, break_est or (0, 0))
+    tag = f"{day.year}{day.month:02d}"
+    path = tmp_path / symbol / f"HISTDATA_{symbol}_M1_{tag}.zip"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(_zip({f"DAT_ASCII_{symbol}_M1_{tag}.csv": _csv(rows)}))
+    start = datetime(day.year, day.month, day.day, tzinfo=NY).astimezone(UTC)
+    report = import_history(conn, HistDataM1Source(tmp_path, symbol=symbol), data_source=key,
+                            symbol=symbol, dataset_version=f"hd-{symbol.lower()}-t",
+                            start=start, end=start + timedelta(days=1),
+                            clock=lambda: LATER)  # fmt: skip
+    assert report.fits is True
+    assert all(report.unexpected_gaps(tf) == 0 for tf in Timeframe)
+    assert SourceRegistry(conn).source_of(f"hd-{symbol.lower()}-t") == key
+
+
+def test_regression_215_the_import_script_imports_a_symbol_under_its_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = _day_rows(date(2022, 7, 6), (17, 18))
+    path = tmp_path / "cache" / "XAGUSD" / "HISTDATA_XAGUSD_M1_2022.zip"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(_zip({"DAT_ASCII_XAGUSD_M1_2022.csv": _csv(rows)}))
+    db = tmp_path / "scratch.db"
+    monkeypatch.setattr("sys.argv", ["histdata_import.py", "import", "--db", str(db),
+                                     "--version", "hd-xag-t", "--symbol", "XAGUSD",
+                                     "--cache", str(tmp_path / "cache")])  # fmt: skip
+    runpy.run_path(str(Path(__file__).parents[2] / "scripts" / "histdata_import.py"),
+                   run_name="__main__")  # fmt: skip
+    check = sqlite3.connect(db)
+    assert SourceRegistry(check).source_of("hd-xag-t") == "histdata-xagusd-eudst"
+    assert check.execute("SELECT COUNT(*) FROM candles WHERE dataset_version = 'hd-xag-t'"
+                         " AND symbol = 'XAGUSD'").fetchone()[0] > 0  # fmt: skip
+    check.close()

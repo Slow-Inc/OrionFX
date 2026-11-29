@@ -82,6 +82,8 @@ SOURCE_SCHEDULES: Mapping[str, SessionSchedule] = {
     # XAGUSD: no trade 21:00-22:00 UTC on 2022-06-15 (17:00-18:00 New York), the metals break
     "dukascopy-xagusd": XAUUSD_NY_1700,  # [PROPOSED] one day checked (#207); audit on import
     "dukascopy-eurusd": FX_NY_1700,  # [PROPOSED] 24-hour FX, checked on three days (#209)
+    "histdata-xagusd-eudst": XAUUSD_NY_1700,  # [PROPOSED] the metals break; audit on import
+    "histdata-eurusd-eudst": FX_NY_1700,  # [PROPOSED] 24-hour FX; audit on import (#215)
 }
 """Session schedule per data source (XAUUSD, and the data-only symbols)."""
 
@@ -92,13 +94,17 @@ SOURCE_SYMBOLS: Mapping[str, str] = {
     "firstrate-gc": "XAUUSD",  # stored as XAUUSD: GC futures as a spot proxy
     "dukascopy-xagusd": "XAGUSD",
     "dukascopy-eurusd": "EURUSD",
+    "histdata-xagusd-eudst": "XAGUSD",
+    "histdata-eurusd-eudst": "EURUSD",
 }
 """The symbol each historical real-market source carries (the live `mt5` feed is bound by
 the broker wiring, #17). `import_history` refuses an import whose
 symbol, or whose source's own symbol, is not its key's (#207): a key names one feed's
 rules (schedule, fill, seal), so another symbol's bars must never be stored under it."""
 
-DATA_ONLY_SOURCES: frozenset[str] = frozenset({"dukascopy-xagusd", "dukascopy-eurusd"})
+DATA_ONLY_SOURCES: frozenset[str] = frozenset(
+    {"dukascopy-xagusd", "dukascopy-eurusd", "histdata-xagusd-eudst", "histdata-eurusd-eudst"}
+)
 """Cross-market sources whose symbols are features only (v3 proposal item 2, #207, #209).
 Nothing here trades them: the Risk Veto refuses any Trade Intent whose symbol is not the
 configured trading symbol (`risk/veto.py`, `config.trading.symbol`, XAUUSD, #121). This
@@ -117,6 +123,8 @@ NO_TRADE_FILL: Mapping[str, timedelta] = {
     "histdata-xauusd-eudst": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
     "dukascopy-xagusd": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
     "dukascopy-eurusd": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
+    "histdata-xagusd-eudst": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
+    "histdata-eurusd-eudst": timedelta(minutes=15),  # [PROPOSED] a minute with no tick
 }
 """The longest run of open-session minutes with no bar that a source's import fills as
 "no trade": a flat bar at the previous close, volume 0. Only a source that omits no-trade
@@ -135,6 +143,8 @@ SEALED_FROM: Mapping[str, datetime] = {
     "firstrate-gc": UNREAD_SLICE[0],
     "dukascopy-xagusd": UNREAD_SLICE[0],
     "dukascopy-eurusd": UNREAD_SLICE[0],
+    "histdata-xagusd-eudst": UNREAD_SLICE[0],
+    "histdata-eurusd-eudst": UNREAD_SLICE[0],
 }
 """Per real-market data source: nothing at or after this instant may be recorded, exported
 or read by a statistic until a recorded protocol step opens the holdout. The generic

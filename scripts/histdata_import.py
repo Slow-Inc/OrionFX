@@ -1,4 +1,4 @@
-"""Fetch HistData XAUUSD M1 zips into the local cache, then import them (#128).
+"""Fetch HistData M1 zips into the local cache, then import them (#128, #215).
 
 Owner decision 2026-11-28: HistData is the bulk M1 corpus (free public data). Two steps:
 
@@ -11,8 +11,9 @@ Owner decision 2026-11-28: HistData is the bulk M1 corpus (free public data). Tw
   for each past year, and month files for the current year up to the current month (a
   month not published yet is skipped). It stops if free disk falls below `--min-free-gb`.
 - `import` reads only the cache (no network), imports every cached period into the given
-  SQLite file (never `data/orionfx.db` by default) as data source `histdata-xauusd-eudst`, and
-  prints rows, the audit against XAUUSD_NY_1700, filled runs and dropped rows. The import
+  SQLite file (never `data/orionfx.db` by default) under the `--symbol`'s source key
+  (`SOURCES`; XAUUSD by default) and prints rows, the audit against that key's schedule,
+  filled runs and dropped rows. The import
   stops at the seal (`SEALED_FROM`): bars past it are neither stored nor audited (#178).
   The range comes from whole cached years, so it is clipped there rather than refused;
   a cache that starts after the holdout is fresh forward data and imports as is.
@@ -42,7 +43,13 @@ from app.storage.db import connect, migrate
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / "data" / "historical" / "histdata"
-SOURCE = "histdata-xauusd-eudst"  # the #193 clock (sources.py)
+SOURCES = {
+    "XAUUSD": "histdata-xauusd-eudst",  # the #193 clock (sources.py)
+    "XAGUSD": "histdata-xagusd-eudst",  # data-only cross-market (#215)
+    "EURUSD": "histdata-eurusd-eudst",  # data-only cross-market (#215)
+}
+"""The source key each `--symbol` imports under. The cross-market keys assume the #193 clock;
+it is re-verified per symbol by price against Dukascopy before their data is trusted (#215)."""
 
 
 def periods(start_year: int, end_year: int, today: datetime) -> list[Period]:
@@ -57,7 +64,7 @@ def periods(start_year: int, end_year: int, today: datetime) -> list[Period]:
 
 
 def fetch(args: argparse.Namespace) -> None:
-    fetcher = HistDataFetcher(args.cache, interval=args.interval)
+    fetcher = HistDataFetcher(args.cache, interval=args.interval, symbol=args.symbol)
     t0 = time.perf_counter()
     for p in periods(args.start_year, args.end_year, utc_now()):
         free_gb = shutil.disk_usage(args.cache).free / 1e9
@@ -75,20 +82,21 @@ def fetch(args: argparse.Namespace) -> None:
 
 
 def run_import(args: argparse.Namespace) -> None:
-    source = HistDataM1Source(args.cache)
+    source = HistDataM1Source(args.cache, symbol=args.symbol)
+    key = SOURCES[args.symbol]
     found = source.periods()
     if not found:
         sys.exit(f"no cached HistData zips under {args.cache}")
     start = found[0].utc_span()[0]
     end = min(found[-1].utc_span()[1], floor_time(utc_now(), TIMEFRAME_DURATION[Timeframe.H1]))
-    if start < SEALED_FROM[SOURCE]:  # whole cached years: stop at the seal, never cross it
-        end = min(end, SEALED_FROM[SOURCE])
+    if start < SEALED_FROM[key]:  # whole cached years: stop at the seal, never cross it
+        end = min(end, SEALED_FROM[key])
     if end <= start:
         sys.exit(f"nothing to import: the range {start}..{end} is empty")
     conn: sqlite3.Connection = connect(args.db)
     migrate(conn)
     t0 = time.perf_counter()
-    report = import_history(conn, source, data_source=SOURCE, symbol="XAUUSD",
+    report = import_history(conn, source, data_source=key, symbol=args.symbol,
                             dataset_version=args.version, start=start, end=end)  # fmt: skip
     print(f"import {start:%Y-%m-%d %H:%M}..{end:%Y-%m-%d %H:%M} UTC from {len(found)} files:"
           f" {time.perf_counter() - t0:.1f}s, {len(report.chunks)} chunks")  # fmt: skip
@@ -114,6 +122,7 @@ def main() -> None:
     i.add_argument("--version", required=True)
     for s in (f, i):
         s.add_argument("--cache", type=Path, default=CACHE)
+        s.add_argument("--symbol", choices=sorted(SOURCES), default="XAUUSD")
     args = p.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
     if args.cmd == "fetch":
