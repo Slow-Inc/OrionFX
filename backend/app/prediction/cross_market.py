@@ -27,23 +27,33 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from app.core.contracts import CandleClosed
+from app.core.contracts import CandleClosed, FeatureSnapshot
 from app.core.enums import Timeframe
 from app.core.time import TIMEFRAME_DURATION
 from app.market_data.session import SessionSchedule, next_slot
 from app.market_data.store import CandleStore
+from app.prediction.transforms import TRANSFORM_SCHEMA
 
 __all__ = [
+    "CROSS_FEATURE_SET",
+    "CROSS_SCHEMA",
     "CROSS_SYMBOLS",
     "MAX_STALE",
     "RETURN_SLOTS",
     "cross_features",
     "cross_from_store",
     "cross_keys",
+    "cross_snapshot",
 ]
 
 CROSS_SYMBOLS = ("XAGUSD", "EURUSD")
+CROSS_FEATURE_SET = "m04.cross.v1"
+"""The identity of the six features and their join rule: a change to either is a new set."""
+CROSS_SCHEMA = "m04.transforms.v2"
+"""A snapshot's schema when it holds the v1 transforms plus CROSS_FEATURE_SET (PRD #214)."""
 MAX_STALE = timedelta(minutes=30)
+"""[PROPOSED] Two M15 slots: a symbol whose newest M15 bar is older has stopped quoting
+(closed, or a feed gap), so its features would describe an earlier market (PRD #214)."""
 RETURN_SLOTS = 12
 Q = Decimal("1e-12")
 _FEATURES = ((Timeframe.M15, "log_return", 1), (Timeframe.H1, "log_return", 1),
@@ -110,3 +120,18 @@ def cross_from_store(
     bars = {s: {tf: store.bars(s, tf, as_of=t, limit=n) for tf, n in _DEPTH.items()}
             for s, store in stores.items()}  # fmt: skip
     return cross_features(t, bars, schedules)
+
+
+def cross_snapshot(
+    transformed: FeatureSnapshot,
+    stores: Mapping[str, CandleStore],
+    schedules: Mapping[str, SessionSchedule | None],
+) -> FeatureSnapshot:
+    """A TRANSFORM_SCHEMA snapshot with the cross features added, read at its
+    `available_at`: schema CROSS_SCHEMA. Its own values are kept as they are."""
+    if transformed.feature_schema != TRANSFORM_SCHEMA:
+        raise ValueError(f"cross features extend {TRANSFORM_SCHEMA}, not "
+                         f"{transformed.feature_schema}")  # fmt: skip
+    cross = cross_from_store(transformed.available_at, stores, schedules)
+    return transformed.model_copy(update={"feature_schema": CROSS_SCHEMA,
+                                          "values": {**transformed.values, **cross}})  # fmt: skip

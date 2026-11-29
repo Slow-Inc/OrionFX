@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import runpy
+import subprocess
 from pathlib import Path
 from statistics import median
 
@@ -21,13 +22,16 @@ CALC = RESEARCH / "2026-11-29-m04-protocol-v2-calc.py"
 COUNTED_EXPORT = "e8cc4ed499935acc59bf1bb7507ba857a32c9346c858a8ed66e6c74d15c96442"
 
 
-ERRATA: dict[str, tuple[str, str]] = {}
-"""Pinned files allowed to differ from their frozen pin after the hash (protocol v2 §5):
-path -> (the erratum on #132 that logs the change, the approved new sha256). A later drift
-of the same file fails again. Empty until an allowed change lands."""
+V2_COMMIT = "b703ebeff1424ab0b5e2b547d670fa23c22a1da3"
+"""The #199 merge: the code protocol v2 was hashed on and its counted runs ran (#200, #202).
+v2 is closed, so its pins are checked against this commit, not the working tree; the
+retirement was stated on #132 before any pinned file changed
+(https://github.com/Slow-Inc/OrionFX/issues/132#issuecomment-7264239610)."""
 
 
-def test_every_pinned_file_matches_its_frozen_pin_or_has_an_erratum() -> None:
+def test_every_pin_is_the_file_at_v2s_commit() -> None:
+    """v2's record stays checkable after the working tree moves on: each frozen digest is
+    the file as it was at V2_COMMIT (CI checks out full history)."""
     pins = runpy.run_path(str(BUILD), run_name="protocol_v2_build")["PINNED"]
     root = Path(__file__).parents[3]
     must = {
@@ -45,11 +49,14 @@ def test_every_pinned_file_matches_its_frozen_pin_or_has_an_erratum() -> None:
         "docs/research/m04-protocol-v2/aa.json",
     }
     assert must <= set(pins) and len(pins) == 24
+
+    def at_v2(path: str) -> bytes:
+        return subprocess.run(["git", "show", f"{V2_COMMIT}:{path}"], cwd=root,
+                              capture_output=True, check=True).stdout  # fmt: skip
+
     drift = sorted(p for p, digest in pins.items()
-                   if hashlib.sha256((root / p).read_bytes()).hexdigest() != digest
-                   and hashlib.sha256((root / p).read_bytes()).hexdigest()
-                   != ERRATA.get(p, ("", ""))[1])  # fmt: skip
-    assert not drift, f"pinned files changed with no erratum: {drift}"
+                   if hashlib.sha256(at_v2(p)).hexdigest() != digest)  # fmt: skip
+    assert not drift, f"pins that are not the file at {V2_COMMIT[:7]}: {drift}"
 
 
 def test_the_committed_record_is_what_the_builder_emits() -> None:
