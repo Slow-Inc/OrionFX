@@ -321,7 +321,7 @@ def _utc(local: datetime) -> datetime:
             raise ValueError(f"{local} is ambiguous or does not exist in New York time")
         return first.astimezone(UTC)
     fits = []
-    for hours, summer in ((5, False), (4, True)):
+    for hours, summer in ((5, False), (4, True)):  # EST in EU winter, EST+DST in EU summer
         at = (local + timedelta(hours=hours)).replace(tzinfo=UTC)
         if bool(at.astimezone(EU_CLOCK).dst()) == summer:
             fits.append(at)

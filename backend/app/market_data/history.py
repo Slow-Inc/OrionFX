@@ -83,6 +83,7 @@ from app.market_data.port import HistoricalBarSource, M1Bar
 from app.market_data.session import MAX_CLOSED, ScheduleAudit, SessionSchedule, audit
 from app.market_data.sources import (
     NO_TRADE_FILL,
+    RETIRED_SOURCES,
     SOURCE_SCHEDULES,
     HoldoutToken,
     SourceRegistry,
@@ -153,6 +154,8 @@ def import_history(
         raise ValueError("the range must end on an H1 bar boundary")
     if end > clock():
         raise ValueError("the range must end by the clock: only closed bars are imported")
+    if data_source in RETIRED_SOURCES:
+        raise ValueError(f"data source {data_source!r} is retired: its import rule is gone (#195)")
     require_unsealed(data_source, end, start=start, opening=opening)
     store = CandleStore(conn, dataset_version=dataset_version)
     oldest = store.earliest_open(symbol, Timeframe.M5)
