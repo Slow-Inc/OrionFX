@@ -4,6 +4,7 @@ calculation its document quotes still prints those numbers. A drift in a pinned 
 
 import contextlib
 import io
+import json
 import runpy
 from pathlib import Path
 
@@ -13,11 +14,23 @@ RESEARCH = Path(__file__).parents[3] / "docs" / "research"
 BUILD = RESEARCH / "m04-protocol-v2" / "build.py"
 RECORD = RESEARCH / "m04-protocol-v2" / "protocol-v2.json"
 CALC = RESEARCH / "2026-11-29-m04-protocol-v2-calc.py"
+COUNTED_EXPORT = "e8cc4ed499935acc59bf1bb7507ba857a32c9346c858a8ed66e6c74d15c96442"
 
 
 def test_the_committed_record_is_what_the_builder_emits() -> None:
     ns = runpy.run_path(str(BUILD), run_name="protocol_v2_build")
     assert canonical_json(ns["PROTOCOL"]) + b"\n" == RECORD.read_bytes()
+
+
+def test_the_calc_uses_the_committed_n_eff_measurement() -> None:
+    """The calc's n_eff constants are the measurement file's B0 numbers, and that file was
+    made from the counted export, so the quoted powers rest on a committed artifact."""
+    measured = json.loads((RESEARCH / "m04-protocol-v2" / "neff-hd-xau-v5.json").read_text("utf-8"))
+    b0 = measured["arms"]["B0"]
+    assert measured["export_sha256"] == COUNTED_EXPORT
+    ns = runpy.run_path(str(CALC), run_name="protocol_v2_calc")
+    assert ns["N_EFF_WINDOW"] == int(b0["median"]) and ns["N_EFF_POOLED"] == b0["pooled"]
+    assert b0["pooled"] == sum(b0["n_eff"].values()) and b0["thin"] == ["19"]
 
 
 def test_the_calc_prints_the_values_the_protocol_quotes() -> None:

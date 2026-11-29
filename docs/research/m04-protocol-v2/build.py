@@ -30,6 +30,9 @@ PINNED = (
     "docs/research/2026-11-29-m04-v2-viability.md",
     "docs/research/m04-protocol-v2/b0.json",
     "docs/research/m04-protocol-v2/aa.json",
+    "docs/research/m04-protocol-v2/neff-hd-xau-v5.json",
+    "docs/research/m04-protocol-v2/measure_neff.py",
+    "docs/research/m04-v2-viability-v5/SHA256SUMS",
     "backend/app/learning/walkforward.py",
     "backend/app/learning/v2_gates.py",
     "backend/app/learning/trainer.py",
@@ -41,6 +44,8 @@ PINNED = (
     "backend/app/core/bet.py",
     "backend/app/validation/claimstats.py",
     "scripts/walkforward.py",
+    "backend/app/validation/viability.py",
+    "scripts/viability.py",
 )
 DOCS = "; ".join(f"{p} sha256 {hashlib.sha256((ROOT / p).read_bytes()).hexdigest()}" for p in PINNED)
 
@@ -56,7 +61,7 @@ def t(text: str) -> datetime:
 PROTOCOL = Protocol(
     version="m04-protocol-v2",
     certified_by="agent on the owner's instruction of 2026-11-29; ADR 0002 pending the owner's merge of #184",
-    certified_at=t("2026-11-29T12:00:00"),
+    certified_at=t("2026-11-29T12:30:00"),
     data_source="histdata-xauusd-eudst (HistData XAUUSD M1, spot bid; New York clock to 2018, EST with EU DST dates from 2019, #193), dataset hd-xau-v5, imported up to the seal 2023-11-28; counted export sha256:e8cc4ed499935acc59bf1bb7507ba857a32c9346c858a8ed66e6c74d15c96442 (xau-m15-h1x12-k550 v1, main 1fa47f3)",
     budget=8,
     debug_window=ProtocolWindow(start=t("2009-01-01"), end=t("2010-01-01")),

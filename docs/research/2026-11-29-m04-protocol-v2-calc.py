@@ -24,10 +24,11 @@ rounded shares sum to 100.1%."""
 LABELLED = 0.918
 """Share of decision points with a label over 2009-2023 on hd-xau-v5 (no-label 8.2%)."""
 N_EFF_WINDOW = 226
-"""Median thinned rows per scored window, measured on the hd-xau-v5 export with B0's
-features (226.5 over windows "0"-"19"; the 2023 window "19" is thin and not covered)."""
+"""Median thinned rows per scored window, measured on the counted hd-xau-v5 export with
+B0's features (226.5 over windows "0"-"19"; the 2023 window "19" is thin and not covered).
+The measurement is `m04-protocol-v2/neff-hd-xau-v5.json`; a test ties these to it."""
 N_EFF_POOLED = 4346
-"""Thinned rows pooled over the 20 scored windows, measured on the same export."""
+"""Thinned rows pooled over the 20 scored windows, from the same file."""
 WINDOWS = 19
 """Covered windows for the per-window tests: 21 six-month test folds from 2013 to 2023-06;
 the first is only a calibration slice, so 20 are scored, and the thin 2023 window leaves
