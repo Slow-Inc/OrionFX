@@ -13,11 +13,14 @@ Run: `uv run python docs/research/m04-v2-runs/wait_counterfactual.py <b0 full re
 Neither file is committed: the trade list is derived HistData price data, and the scored
 rows are 65 MB.
 
-The script refuses scored rows with a duplicate `as_of`, and any trade that matches no
-scored row. For each rule it prints the quartiles of P(FLAT) at entry (mean P&L per trade
-and win rate), and the kept mean when the top quartile is skipped.
+The script prints each input's sha256 (compare with `verdicts.json`), refuses a trimmed
+result with no trade list, scored rows with a duplicate `as_of`, and any trade that matches
+no scored row. For each rule it prints the quartiles of P(FLAT) at entry (mean P&L per
+trade, win rate, and with a full result the gross side*move and mean barrier distance d),
+and the kept mean when the top quartile is skipped.
 """
 
+import hashlib
 import json
 import sys
 from collections import Counter, defaultdict
@@ -25,25 +28,43 @@ from datetime import UTC, datetime
 from statistics import mean
 
 
-def report(name: str, rows: list[tuple[float, float]]) -> None:
-    rows = sorted(rows)
+def _gross_and_d(part: list[tuple[float, dict]]) -> str:
+    """Mean side*move (gross, before cost) and mean barrier distance d, when the trades
+    carry them (a full result does; a synthetic test input may not)."""
+    trades = [t for _, t in part]
+    if not all({"side", "move", "distance"} <= t.keys() for t in trades):
+        return ""
+    gross = mean(t["side"] * t["move"] for t in trades)
+    return f" gross {gross:+.3f} mean d {mean(t['distance'] for t in trades):.2f}"
+
+
+def report(name: str, rows: list[tuple[float, dict]]) -> None:
+    rows = sorted(rows, key=lambda r: r[0])
     q = len(rows) // 4
     if q == 0:
         sys.exit(f"{name}: fewer than 4 trades")
-    print(f"{name}: trades {len(rows)} mean pnl {mean(p for _, p in rows):+.3f}")
+    print(f"{name}: trades {len(rows)} mean pnl {mean(t['pnl'] for _, t in rows):+.3f}")
     for i in range(4):
         part = rows[i * q : (i + 1) * q] if i < 3 else rows[3 * q :]
-        win = sum(p > 0 for _, p in part) / len(part)
+        win = sum(t["pnl"] > 0 for _, t in part) / len(part)
         print(f"  Q{i + 1}: n {len(part)} P(FLAT) {part[0][0]:.4f}-{part[-1][0]:.4f}"
-              f" mean pnl {mean(p for _, p in part):+.3f} win {win:.2f}")  # fmt: skip
-    print(f"  skip Q4: kept mean {mean(p for _, p in rows[: 3 * q]):+.3f}")
+              f" mean pnl {mean(t['pnl'] for _, t in part):+.3f} win {win:.2f}"
+              f"{_gross_and_d(part)}")  # fmt: skip
+    print(f"  skip Q4: kept mean {mean(t['pnl'] for _, t in rows[: 3 * q]):+.3f}")
 
 
 def main() -> None:
     if len(sys.argv) != 3:
         sys.exit("usage: wait_counterfactual.py <full result .json> <.scored.jsonl>")
+    for path in sys.argv[1:3]:
+        with open(path, "rb") as fh:
+            print(f"input sha256 {hashlib.sha256(fh.read()).hexdigest()} {path}")
     with open(sys.argv[1], encoding="utf-8") as fh:
-        trades = json.load(fh)["ev_proxy"]["trade_list"]
+        proxy = json.load(fh)["ev_proxy"]
+    if "trade_list" not in proxy:
+        sys.exit("the result has no trade_list: pass the full result, not the committed"
+                 " trimmed one (verdicts.json full_result_sha256)")  # fmt: skip
+    trades = proxy["trade_list"]
     with open(sys.argv[2], encoding="utf-8") as fh:
         scored = [json.loads(line) for line in fh]
     if dup := [k for k, c in Counter(r["as_of"] for r in scored).items() if c > 1]:
@@ -51,7 +72,7 @@ def main() -> None:
     by_time = {r["as_of"]: r for r in scored}
     if missing := sum(t["entry"] not in by_time for t in trades):
         sys.exit(f"{missing} trades match no scored row")
-    report("B0 P(FLAT)", [(by_time[t["entry"]]["probs"][2], t["pnl"]) for t in trades])
+    report("B0 P(FLAT)", [(by_time[t["entry"]]["probs"][2], t) for t in trades])
 
     counts: dict[int, dict[int, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0, 0]))
     for r in scored:
@@ -64,7 +85,7 @@ def main() -> None:
         if sum(c) == 0:
             no_history[r["model_fold"]] += 1
             continue
-        rows.append((c[2] / sum(c), t["pnl"]))
+        rows.append((c[2] / sum(c), t))
     print(f"causal hour prior: {no_history.total()} trades have no earlier window"
           f" (by fold: {dict(sorted(no_history.items()))})")  # fmt: skip
     report("causal hour prior P(FLAT)", rows)

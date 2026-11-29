@@ -72,3 +72,39 @@ def test_a_duplicate_time_or_an_unmatched_trade_is_refused(
         _run(monkeypatch, capsys, *_write(tmp_path, trades, [*scored, scored[-1]]))
     with pytest.raises(SystemExit, match="match no scored row"):
         _run(monkeypatch, capsys, *_write(tmp_path, [*trades, {"entry": 1.5, "pnl": 0.0}], scored))
+
+
+def test_the_prior_is_causal_a_first_window_trade_never_sees_later_folds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A fold-0 trade has fold-1 rows at its hour; a leave-one-window-out prior would use
+    them. The causal prior must count it as having no earlier window and leave it out."""
+    trades, scored = _fixture()
+    t0 = float(20 * HOUR * 24)  # hour 0, fold 0, while fold 1 holds hour-0 rows
+    scored.append({"as_of": t0, "model_fold": 0, "label": 0, "probs": [0.5, 0.45, 0.05]})
+    trades.append({"entry": t0, "pnl": -3.0})
+    out = _run(monkeypatch, capsys, *_write(tmp_path, trades, scored))
+    assert "causal hour prior: 1 trades have no earlier window (by fold: {0: 1})" in out
+    assert "causal hour prior P(FLAT): trades 4" in out
+
+
+def test_an_uneven_count_puts_the_remainder_in_q4(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    trades, scored = _fixture()
+    t = float(30 * HOUR * 24)
+    scored.append({"as_of": t, "model_fold": 1, "label": 0, "probs": [0.2, 0.3, 0.5]})
+    trades.append({"entry": t, "pnl": 2.0})
+    out = _run(monkeypatch, capsys, *_write(tmp_path, trades, scored))
+    assert "Q4: n 2 P(FLAT) 0.4000-0.5000 mean pnl +3.000 win 1.00" in out
+    assert "skip Q4: kept mean -0.667" in out
+
+
+def test_a_trimmed_result_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    trades, scored = _fixture()
+    result, rows = _write(tmp_path, trades, scored)
+    Path(result).write_text(json.dumps({"ev_proxy": {"trade_list_omitted": "4 trades"}}))
+    with pytest.raises(SystemExit, match="no trade_list"):
+        _run(monkeypatch, capsys, result, rows)
