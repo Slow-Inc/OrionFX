@@ -91,13 +91,13 @@ def _test_folds(rows: list[dict[str, Any]]) -> list[int]:
 class Scoring:
     scored: list[Scored]
     refused: dict[int, str]
+    """Folds whose training was refused (`trainer.TrainingRefused`), with the reason. Their
+    window is scored with the train-split class prior: no skill and no trade, never
+    dropped."""
     skipped: dict[int, str]
     """Model folds with no scored window, with the reason: no next consecutive fold, no
     labelled row in the next window, or no labelled train row. Recorded, never silent: a
     protocol counts them as windows not covered."""
-    """Folds whose training was refused (`trainer.train` raised a ValueError that is not a
-    leak), with the reason. Their window is scored with the train-split class prior: no
-    skill and no trade, never dropped."""
 
 
 def score(
@@ -121,11 +121,11 @@ def score(
         try:
             model = train(rows, config, fold=k, dataset_ref=dataset_ref, code_commit=code_commit)
         except TrainingRefused as exc:  # anything else (a leak, a bad row) aborts the config
-            refused[k] = str(exc)
             train_y = examples(rows, config, "train", fold=k).y
             if not len(train_y):
                 skipped[k] = f"no labelled train row ({exc})"
                 continue
+            refused[k] = str(exc)
             prior = class_prior(train_y)
             probs = np.tile(prior, (len(ex), 1))
         else:

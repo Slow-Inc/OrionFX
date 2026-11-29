@@ -172,3 +172,34 @@ def test_a_window_with_nothing_to_score_is_recorded_as_skipped() -> None:
     result = score(rows, CFG, dataset_ref="synthetic@wf", code_commit="test")
     assert set(result.skipped) == {1} and "no labelled row" in result.skipped[1]
     assert {s.model_fold for s in result.scored} == {0}
+
+
+def test_a_refused_fold_with_no_train_labels_is_skipped_not_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.learning.walkforward as wf
+
+    rows = _rows()
+    for r in rows:
+        if 1 in r["folds"]["train"]:
+            r["barrier_labels"]["H1x1"] = None  # fold 1 has no labelled train row
+
+    real = wf.train
+
+    def refuse(rows: list[dict[str, Any]], config: LightGBMConfig, **kw: Any) -> Any:
+        if kw["fold"] == 1:
+            raise TrainingRefused("training needs labelled train and validation rows")
+        return real(rows, config, **kw)
+
+    monkeypatch.setattr(wf, "train", refuse)
+    result = score(rows, CFG, dataset_ref="synthetic@wf", code_commit="test")
+    assert 1 in result.skipped and 1 not in result.refused
+    assert all(s.model_fold != 1 for s in result.scored)
+
+
+def test_a_gap_in_the_folds_is_skipped() -> None:
+    rows = [r for r in _rows() if r["folds"]["test"] != [1]]
+    for r in rows:
+        r["folds"]["train"] = [k for k in r["folds"]["train"] if k != 1]
+    result = score(rows, CFG, dataset_ref="synthetic@wf", code_commit="test")
+    assert result.skipped.get(0) == "the next fold is 2, not 1"
