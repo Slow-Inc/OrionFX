@@ -8,6 +8,11 @@
   - **Run settings:** `--resamples 10000 --floor-resamples 1000`, seed 132, LightGBM 4.7.0.
   - **Checks:** every result's `rows_sha256` and run settings were checked before it was recorded.
 - **Parent:** #132, PRD #120.
+- **Errata:**
+  - 2026-11-29 (#202): the wording is corrected, and a causal hour baseline is added.
+  - 2026-11-29 (#203): the Thai mirror's early-stop condition reads "lower bound not above 0", as the English does.
+
+  No number or verdict changed.
 
 ## Result
 
@@ -64,7 +69,7 @@ The verdicts are `app.learning.v2_gates.walk_forward_verdict` applied to each re
 ## ภาษาไทย
 
 - **สถานะ:** SNAPSHOT (2026-11-29) ผลที่นับจริงครั้งแรกภายใต้ protocol ใดๆ ของ M04
-- **ผล: "no edge"** ตามกฎ early stop ที่ประกาศไว้ก่อน (§5) B0 และ #2 มี direction skill CI ครอบคลุม 0 และ expectancy ≤ 0 ทั้งคู่ ใช้งบไป 2 จาก 8 config บวก A/A twin ไม่ได้รัน arm #3–#6 และไม่ได้เปิด holdout **ไม่มีโมเดลใดใน v2 ที่ใช้งานได้**
+- **ผล: "no edge"** ตามกฎ early stop ที่ประกาศไว้ก่อน (§5) B0 และ #2 มี lower bound ของ direction skill ไม่เกิน 0 (ค่าประมาณจุดติดลบทั้งคู่) และ expectancy ≤ 0 ทั้งคู่ ใช้งบไป 2 จาก 8 config บวก A/A twin ไม่ได้รัน arm #3–#6 และไม่ได้เปิด holdout **ไม่มีโมเดลใดใน v2 ที่ใช้งานได้**
 - **ตัวเลขหลัก:**
   - B0: Brier skill 3 คลาส 0.131 (LB 0.124), direction skill −0.0071 (LB −0.0132), 3,389 เทรด, expectancy −0.99 ต่อเทรด
   - #2 (เพิ่ม session): direction skill −0.0114 (LB −0.0186), expectancy −0.99
