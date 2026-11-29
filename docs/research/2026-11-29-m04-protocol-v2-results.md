@@ -4,14 +4,14 @@
 - **Protocol:** v2, hash `f5e211dbe489f4ebc16fbd2420bcc922a0e5c78d6cf6d0726e089d4805006ce0` (`2026-11-29-m04-protocol-v2.md`, registered in the run log, posted on #132).
 - **Code and data:**
   - **Code:** a clean worktree at main `b703ebe`.
-  - **Data:** the counted export `sha256:e8cc4ed4…` (`hd-xau-v5`, 205,090 scored rows over 20 windows).
+  - **Data:** the counted export `sha256:e8cc4ed4…` (`hd-xau-v5`, 315,615 rows over 21 folds). B0 scored 205,090 of them over 20 windows.
   - **Run settings:** `--resamples 10000 --floor-resamples 1000`, seed 132, LightGBM 4.7.0.
   - **Checks:** every result's `rows_sha256` and run settings were checked before it was recorded.
 - **Parent:** #132, PRD #120.
 
 ## Result
 
-**Terminal state: "no edge".** The early stop is pre-declared in §5. It fires when B0 and #2 both have a direction-skill CI that includes 0, together with an expectancy ≤ 0. It fired as soon as #2 had a result. Two of the 8 counted configs were spent, plus the A/A twin. Arms #3–#6 and the reserve were not run, and the holdout stays closed. **No model under v2 is usable.**
+**Terminal state: "no edge".** The early stop is pre-declared in §5. It fires when B0 and #2 both have a direction-skill lower bound that is not above 0, together with an expectancy ≤ 0. Here both point estimates are negative. It fired as soon as #2 had a result. Two of the 8 counted configs were spent, plus the A/A twin. Arms #3–#6 and the reserve were not run, and the holdout stays closed. **No model under v2 is usable.**
 
 | Run | Run log | 3-class Brier skill (LB) | Direction skill (LB) | ECE sweep / floor q50 | Trades | Expectancy $/trade | Daily P&L mean (LB) | Verdict |
 |---|---|---|---|---|---|---|---|---|
@@ -23,11 +23,11 @@
 - Direction skill is positive in only 5 of 20 windows for B0, and 4 of 20 for #2.
 - **The A/A twin matches B0 to about 0.001 on the skill and ECE statistics.** On the trading proxy it differs more: 3,366 against 3,389 trades, expectancy −0.974 against −0.994, a 0.020 gap. That gap is larger than the B0-to-#2 expectancy gap (0.004), so on expectancy #2 cannot be told apart from B0. It does not change the verdict, because both are far below zero.
 
-The verdicts are `app.learning.v2_gates.walk_forward_verdict` applied to each result (`m04-v2-runs/verdicts.json`). That file also holds each scored-row file's sha256 and each full result file's sha256. Those files stay on the operator's machine and are not committed: the scored rows are 65 MB each, and the full results carry per-trade price data. The committed result JSONs are the full ones with `ev_proxy.trade_list` removed; the verdicts reproduce from them. The run log holds 3 runs (B0 `ok`, B0 `aa`, arm2-session `ok`) and counts 2 configs.
+The verdicts are `app.learning.v2_gates.walk_forward_verdict` applied to each result (`m04-v2-runs/verdicts.json`). That file also holds each scored-row file's sha256 and each full result file's sha256. Those files stay on the operator's machine and are not committed: the scored rows are 65 MB each, and the full results carry per-trade price data. The committed result JSONs are the full ones with `ev_proxy.trade_list` removed; the verdicts reproduce from them. The run log holds 3 runs (B0 `ok`, B0 `aa`, arm2-session `ok`) and counts 2 configs. This is operator-attested: the run log is a local, gitignored file. The committed result files are tied to the verdicts by `m04-v2-runs/SHA256SUMS` and by `tests/unit/validation/test_protocol_v2_results.py` (#201), which reruns the verdicts from them.
 
 ## What the result means
 
-- **The 3-class skill is time of day, not the model.** Model-free, the leave-one-window-out class frequencies by UTC hour give a Brier skill of **0.1319** on the same scored rows (`m04-v2-runs/hour_prior.py`). B0 gets **0.1313**, so it matches the hour-of-day prior and does not beat it. So B0 has learned when a 12-hour window tends to end FLAT, which is the session and volatility timing, and nothing more. This is the loophole G1b was added to close, and it closed it.
+- **The 3-class skill is time of day, not the model.** Model-free, the class frequencies by UTC hour give a Brier skill of **0.1319** when taken from every other window, against B0's **0.1313** on the same 205,090 rows. Taken causally, from earlier windows only, they give **0.1323** against B0's **0.1322** on the 194,344 rows that have an earlier window (`m04-v2-runs/hour_prior.py`, #201). B0 matches an hour-of-day prior and does not beat it, either way. So what B0 learned is when in the day a 12-hour window tends to end FLAT. The comparison does not show that it learned anything else. A volatility-only baseline was not run, so this does not say whether volatility adds to the hour. This is the loophole G1b was added to close, and it closed it.
 - **No directional information.** On the 104,103 rows that resolved UP or DOWN, the model's p_up/(p_up+p_down) is slightly worse than the training prior's UP share. The session/liquidity family (#2) does not change that.
 - **The loss is the cost.** The expectancy of −0.99 against a stressed cost of 1.07 per trade is a gross edge of about +0.08 per trade. In units of d it is about +0.007: a net −0.110 d (LB −0.132) plus a mean cost of 0.117 d. That is within noise of zero.
 
@@ -70,7 +70,7 @@ The verdicts are `app.learning.v2_gates.walk_forward_verdict` applied to each re
   - #2 (เพิ่ม session): direction skill −0.0114 (LB −0.0186), expectancy −0.99
   - A/A twin ตรงกับ B0 ราว 0.001 ในค่า skill และ ECE แต่ expectancy ต่างกัน 0.020 ซึ่งมากกว่าส่วนต่างระหว่าง B0 กับ #2 (0.004) ด้าน expectancy จึงแยก #2 ออกจาก B0 ไม่ได้ แต่ผลตัดสินไม่เปลี่ยน เพราะทั้งคู่ต่ำกว่าศูนย์มาก
 - **ความหมาย:**
-  - **skill 3 คลาสมาจากช่วงเวลาของวัน ไม่ใช่จากโมเดล** ความถี่ของ class ตามชั่วโมง UTC แบบ leave-one-window-out ที่ไม่ใช้โมเดลได้ 0.1319 ส่วน B0 ได้ 0.1313 เท่ากับ prior ตามชั่วโมงและไม่ได้ดีกว่า (`hour_prior.py`) โมเดลจึงเรียนรู้แค่ว่าช่วงไหนมักจบที่ FLAT ซึ่งคือช่องโหว่ที่ G1b ถูกเพิ่มเข้ามาปิด และปิดได้จริง
+  - **skill 3 คลาสมาจากช่วงเวลาของวัน ไม่ใช่จากโมเดล** ความถี่ของ class ตามชั่วโมง UTC แบบ leave-one-window-out ที่ไม่ใช้โมเดลได้ 0.1319 ส่วน B0 ได้ 0.1313 ถ้าใช้เฉพาะหน้าต่างก่อนหน้าแบบ causal ได้ 0.1323 เทียบกับ B0 ที่ 0.1322 ทั้งสองแบบ B0 เท่ากับ prior ตามชั่วโมงและไม่ได้ดีกว่า (`hour_prior.py`, #201) โมเดลจึงเรียนรู้แค่ว่าช่วงไหนมักจบที่ FLAT ซึ่งคือช่องโหว่ที่ G1b ถูกเพิ่มเข้ามาปิด และปิดได้จริง
   - **ไม่มีข้อมูลด้านทิศทางเลย** บนแถวที่ resolve เป็น UP หรือ DOWN ค่า p_up/(p_up+p_down) ของโมเดลแย่กว่าสัดส่วน UP ใน prior ที่ใช้เทรนเล็กน้อย การเพิ่ม session (#2) ไม่ได้ช่วย
   - **ที่ขาดทุนคือต้นทุน** edge ก่อนหักต้นทุนราว +0.08 ต่อเทรด ซึ่งแทบเป็นศูนย์
 - **ตรวจว่า null เป็นของจริง:** positive control (รันแบบ debug ไม่นับ) แทน `M15.rsi` ด้วยทิศทางของ label บวก noise ได้ direction LB 0.441 และ expectancy +1.50 ต่อเทรด pipeline จึงมองเห็น edge ได้เมื่อมี edge อยู่จริง (`positive_control.py` บันทึกบน #132)
