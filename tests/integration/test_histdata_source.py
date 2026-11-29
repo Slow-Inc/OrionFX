@@ -7,6 +7,7 @@ cross-check against Dukascopy (UTC) matched at +4 h in July and +5 h in January.
 fixture is hand-made: no network, no real data."""
 
 import io
+import runpy
 import sqlite3
 import zipfile
 from collections.abc import Sequence
@@ -36,6 +37,7 @@ from app.market_data.session import XAUUSD_NY_1700
 from app.market_data.sources import (
     HOLDOUT,
     NO_TRADE_FILL,
+    RETIRED_SOURCES,
     SEALED_FROM,
     SOURCE_SCHEDULES,
     UNREAD_SLICE,
@@ -232,6 +234,25 @@ def test_regression_193_the_new_clock_cannot_import_into_a_version_of_the_old_on
         import_history(conn, HistDataM1Source(tmp_path), data_source=SOURCE, symbol="XAUUSD",
                        dataset_version="hd-xau-v4", start=datetime(2020, 1, 1, tzinfo=UTC),
                        end=datetime(2020, 1, 2, tzinfo=UTC), clock=lambda: LATER)  # fmt: skip
+
+
+def test_regression_195_the_old_clocks_key_imports_nothing(
+        conn: sqlite3.Connection, tmp_path: Path) -> None:  # fmt: skip
+    """The source now always converts with the #193 clock, so an import under the old key
+    would store new-clock bars under the old rule's name. The key is retired: still
+    readable (schedule, seal), never imported into."""
+    assert "histdata-xauusd" in RETIRED_SOURCES and "histdata-xauusd" in SOURCE_SCHEDULES
+    with pytest.raises(ValueError, match="retired"):
+        import_history(conn, HistDataM1Source(tmp_path), data_source="histdata-xauusd",
+                       symbol="XAUUSD", dataset_version="hd-xau-v4",
+                       start=datetime(2020, 1, 1, tzinfo=UTC),
+                       end=datetime(2020, 1, 2, tzinfo=UTC), clock=lambda: LATER)  # fmt: skip
+    assert SourceRegistry(conn).source_of("hd-xau-v4") is None  # refused before binding
+
+
+def test_the_import_script_uses_the_193_key() -> None:
+    script = runpy.run_path(str(Path(__file__).parents[2] / "scripts" / "histdata_import.py"))
+    assert script["SOURCE"] == SOURCE and SOURCE not in RETIRED_SOURCES
 
 
 def _day_rows(day: date, break_est: tuple[int, int]) -> list[tuple[datetime, float]]:

@@ -54,6 +54,7 @@ from app.storage.db import transaction
 __all__ = [
     "HOLDOUT",
     "NO_TRADE_FILL",
+    "RETIRED_SOURCES",
     "SEALED_FROM",
     "SOURCE_SCHEDULES",
     "UNREAD_SLICE",
@@ -70,10 +71,15 @@ SOURCE_SCHEDULES: Mapping[str, SessionSchedule] = {
     "mt5": XAUUSD_NY_1700,  # [PROPOSED] confirm against the broker's symbol spec (#17)
     "firstrate-gc": CME_GLOBEX_GC,  # [PROPOSED] CME Globex hours; no holiday calendar
     "dukascopy-xauusd": XAUUSD_NY_1700,  # [PROPOSED] broker-style; checked by audit on import
-    "histdata-xauusd": XAUUSD_NY_1700,  # [PROPOSED] the pre-#193 clock (New York only); read-only
+    "histdata-xauusd": XAUUSD_NY_1700,  # [PROPOSED] the pre-#193 clock; retired (#195)
     "histdata-xauusd-eudst": XAUUSD_NY_1700,  # [PROPOSED] the #193 clock: see histdata.py
 }
 """XAUUSD session schedule per data source."""
+
+RETIRED_SOURCES: frozenset[str] = frozenset({"histdata-xauusd"})
+"""Keys whose import rule the code no longer implements (#195): versions bound to them
+still read (schedule, seal), but nothing is imported under them. `histdata-xauusd` names
+the pre-#193 clock; its source now always converts with the #193 one."""
 
 NO_TRADE_FILL: Mapping[str, timedelta] = {
     "firstrate-gc": timedelta(minutes=15),  # [PROPOSED] check the run lengths on import
