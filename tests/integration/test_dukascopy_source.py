@@ -28,7 +28,7 @@ from app.market_data.dukascopy import (
     price_divisor,
 )
 from app.market_data.history import import_history
-from app.market_data.session import XAUUSD_NY_1700
+from app.market_data.session import FX_NY_1700, XAUUSD_NY_1700
 from app.market_data.sources import (
     DATA_ONLY_SOURCES,
     NO_TRADE_FILL,
@@ -389,3 +389,75 @@ def test_regression_207_a_symbol_and_source_mismatch_is_refused_before_binding(
                        dataset_version="duka-x-v1", start=datetime(2022, 6, 15, tzinfo=UTC),
                        end=datetime(2022, 6, 16, tzinfo=UTC), clock=lambda: LATER)  # fmt: skip
     assert SourceRegistry(conn).source_of("duka-x-v1") is None
+
+
+def test_regression_209_eurusd_is_a_sealed_data_only_source_on_the_fx_schedule() -> None:
+    assert SOURCE_SCHEDULES["dukascopy-eurusd"] is FX_NY_1700
+    assert SOURCE_SYMBOLS["dukascopy-eurusd"] == "EURUSD"
+    assert "dukascopy-eurusd" in DATA_ONLY_SOURCES
+    assert SEALED_FROM["dukascopy-eurusd"] == SEALED_FROM["dukascopy-xauusd"]
+    assert NO_TRADE_FILL["dukascopy-eurusd"] == NO_TRADE_FILL["dukascopy-xauusd"]
+
+
+def test_regression_209_every_real_market_key_is_sealed_and_has_a_symbol() -> None:
+    """A key missing from SEALED_FROM would be silently unsealed (require_unsealed treats a
+    missing key as unsealed). Every key with a symbol is a real-market feed."""
+    for key in SOURCE_SYMBOLS:
+        assert key in SEALED_FROM and key in SOURCE_SCHEDULES, key
+    assert SOURCE_SYMBOLS.keys() >= DATA_ONLY_SOURCES
+    assert set(SEALED_FROM) <= set(SOURCE_SYMBOLS)  # every sealed feed has a symbol
+
+
+def _symbol_day(symbol: str, day: date, closed: tuple[int, int] | None) -> dict[str, bytes]:
+    """One synthetic day of bid and ask candles for `symbol` at its own scale; `closed` is a
+    [from, to) UTC hour range with no ticks."""
+    divisor, base = price_divisor(symbol), {"XAGUSD": 21.0, "EURUSD": 1.05}[symbol]
+    bid, ask = [], []
+    for m in range(24 * 60):
+        if closed is not None and closed[0] * 60 <= m < closed[1] * 60:
+            continue
+        p = base + m / 100_000
+        bid.append((m * 60, p, p, p, p, 1.0))
+        ask.append((m * 60, p + 0.001, p + 0.001, p + 0.001, p + 0.001, 1.0))
+    return {day_url(symbol, "BID", day): _encode(bid, divisor),
+            day_url(symbol, "ASK", day): _encode(ask, divisor)}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("symbol", "data_source", "closed"),
+    [("XAGUSD", "dukascopy-xagusd", (21, 22)),  # EDT: the metals break, 17:00-18:00 NY
+     ("EURUSD", "dukascopy-eurusd", None)],  # 24-hour FX on a Wednesday: no break at all
+)  # fmt: skip
+def test_regression_209_a_cross_market_day_imports_and_fits_its_schedule(
+    conn: sqlite3.Connection, tmp_path: Path, symbol: str, data_source: str,
+    closed: tuple[int, int] | None,
+) -> None:  # fmt: skip
+    day = date(2022, 7, 6)
+    fetcher = DukascopyFetcher(tmp_path, transport=FakeTransport(_symbol_day(symbol, day, closed)),
+                               sleep=FakeSleep())  # fmt: skip
+    start = datetime(2022, 7, 6, tzinfo=UTC)
+    report = import_history(conn, DukascopyM1Source(fetcher, symbol=symbol),
+                            data_source=data_source, symbol=symbol,
+                            dataset_version=f"duka-{symbol}-v1", start=start,
+                            end=start + timedelta(days=1), clock=lambda: LATER)  # fmt: skip
+    assert report.fits and not report.issues
+    assert all(report.unexpected_gaps(tf) == 0 for tf in Timeframe)
+    stored = sum(c.audits[Timeframe.H1].bars for c in report.chunks)
+    assert stored == (23 if closed else 24)  # the whole day, less the break hour
+
+
+def test_regression_207_the_key_alone_refuses_a_symbol_it_does_not_carry(
+    conn: sqlite3.Connection,
+) -> None:
+    """A source with no `symbol` of its own still cannot store XAUUSD under the silver key."""
+
+    class Anonymous:
+        def m1_bars(self, start: datetime, end: datetime) -> list[object]:
+            return []
+
+    with pytest.raises(ValueError, match="symbol mismatch"):
+        import_history(conn, Anonymous(), data_source="dukascopy-xagusd",  # type: ignore[arg-type]
+                       symbol="XAUUSD", dataset_version="duka-anon-v1",
+                       start=datetime(2022, 6, 15, tzinfo=UTC),
+                       end=datetime(2022, 6, 16, tzinfo=UTC), clock=lambda: LATER)  # fmt: skip
+    assert SourceRegistry(conn).source_of("duka-anon-v1") is None
