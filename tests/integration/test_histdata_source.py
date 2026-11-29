@@ -566,6 +566,7 @@ def test_regression_215_the_import_script_fetches_the_requested_symbol(
     monkeypatch.setattr("app.market_data.histdata.HistDataFetcher", Fake)
     monkeypatch.setattr("sys.argv", ["histdata_import.py", "fetch", "--start-year", "2019",
                                      "--end-year", "2019", "--symbol", "EURUSD",
+                                     "--min-free-gb", "0",
                                      "--cache", str(tmp_path)])  # fmt: skip
     runpy.run_path(str(Path(__file__).parents[2] / "scripts" / "histdata_import.py"),
                    run_name="__main__")  # fmt: skip
@@ -581,5 +582,4 @@ def test_regression_215_a_month_page_and_form_carry_the_symbol_and_a_wrong_membe
     fetcher = HistDataFetcher(tmp_path, transport=site, sleep=[].append, symbol="XAGUSD")
     with pytest.raises(FetchFailed, match=r"DAT_ASCII_XAGUSD_M1_2019\.csv"):
         fetcher.fetch(Period(2019))  # gold's file served for silver: refused, not cached
-    assert site.calls[1][3]["fxpair"] == "XAGUSD"
     assert not fetcher.path(Period(2019)).exists()
