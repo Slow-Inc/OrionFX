@@ -58,7 +58,7 @@ def _rows(seed: int = 7) -> list[dict[str, Any]]:
 @pytest.fixture(scope="module")
 def scored() -> list[Scored]:
     result = score(_rows(), CFG, dataset_ref="synthetic@wf", code_commit="test")
-    assert result.refused == {}
+    assert result.refused == {} and result.skipped == {2: "no next fold"}  # the last model
     return result.scored
 
 
@@ -160,3 +160,46 @@ def test_a_leak_is_not_a_refused_fold(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(wf, "train", leaky)
     with pytest.raises(ValueError, match="bad row"):
         score(_rows(), CFG, dataset_ref="synthetic@wf", code_commit="test")
+
+
+def test_a_window_with_nothing_to_score_is_recorded_as_skipped() -> None:
+    """Fold 2's test window loses every label: model 1 has nothing to score. That is
+    recorded, so a protocol can count it as a window not covered."""
+    rows = _rows()
+    for r in rows:
+        if r["folds"]["test"] == [2]:
+            r["barrier_labels"]["H1x1"] = None
+    result = score(rows, CFG, dataset_ref="synthetic@wf", code_commit="test")
+    assert set(result.skipped) == {1, 2} and "no labelled row" in result.skipped[1]
+    assert {s.model_fold for s in result.scored} == {0}
+
+
+def test_a_refused_fold_with_no_train_labels_is_skipped_not_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.learning.walkforward as wf
+
+    rows = _rows()
+    for r in rows:
+        if 1 in r["folds"]["train"]:
+            r["barrier_labels"]["H1x1"] = None  # fold 1 has no labelled train row
+
+    real = wf.train
+
+    def refuse(rows: list[dict[str, Any]], config: LightGBMConfig, **kw: Any) -> Any:
+        if kw["fold"] == 1:
+            raise TrainingRefused("training needs labelled train and validation rows")
+        return real(rows, config, **kw)
+
+    monkeypatch.setattr(wf, "train", refuse)
+    result = score(rows, CFG, dataset_ref="synthetic@wf", code_commit="test")
+    assert 1 in result.skipped and 1 not in result.refused
+    assert all(s.model_fold != 1 for s in result.scored)
+
+
+def test_a_gap_in_the_folds_is_skipped() -> None:
+    rows = [r for r in _rows() if r["folds"]["test"] != [1]]
+    for r in rows:
+        r["folds"]["train"] = [k for k in r["folds"]["train"] if k != 1]
+    result = score(rows, CFG, dataset_ref="synthetic@wf", code_commit="test")
+    assert result.skipped == {0: "fold 1 is missing", 2: "no next fold"}

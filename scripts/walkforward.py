@@ -3,7 +3,7 @@
     uv run python scripts/walkforward.py backfill --db hd.db --version hd-xau-v3 \\
         --start 2009-01-01 --end 2023-11-28
     uv run python scripts/walkforward.py export --db hd.db --version hd-xau-v3 \\
-        --start 2009-01-01 --end 2023-11-28 --horizon-bars 12 --k 5.5 --out ds.jsonl
+        --start 2010-01-01 --end 2023-11-28 --horizon-bars 12 --k 5.5 --out ds.jsonl
     uv run python scripts/walkforward.py evaluate --rows ds.jsonl --config b0.json \\
         --commit <sha> --out b0.result.json
 
@@ -152,6 +152,7 @@ def run_evaluate(args: argparse.Namespace) -> None:
                       seed=args.seed, floor_resamples=args.floor_resamples)  # fmt: skip
     result["config"] = config.as_json
     result["refused_folds"] = {str(k): v for k, v in scoring.refused.items()}
+    result["skipped_folds"] = {str(k): v for k, v in scoring.skipped.items()}
     result["rows_sha256"] = hashlib.sha256(data).hexdigest()
     result["dataset_ref"], result["commit"] = args.dataset_ref, args.commit
     result["run"] = {
