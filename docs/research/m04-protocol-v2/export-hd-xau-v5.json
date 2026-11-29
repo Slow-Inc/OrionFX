@@ -165,5 +165,10 @@
    "labelled": 3248
   }
  },
- "command": "scripts/walkforward.py export --version hd-xau-v5 --start 2010-01-01 --end 2023-11-28 --horizon-bars 12 --k 5.5 --train-days 1095 --test-days 182 --dataset-id xau-m15-h1x12-k550 --dataset-version 1"
+ "command": "scripts/walkforward.py export --version hd-xau-v5 --start 2010-01-01 --end 2023-11-28 --horizon-bars 12 --k 5.5 --train-days 1095 --test-days 182 --dataset-id xau-m15-h1x12-k550 --dataset-version 1",
+ "rows_by_data_source": {
+  "histdata-xauusd-eudst": 315615
+ },
+ "lines_note": "lines counts the exported JSONL rows. It is label_stats all.rows (315694) less the 79 dual-touch rows, which export.py leaves out (no class label) while label_stats counts them.",
+ "per_test_fold_note": "keyed by test fold; the evaluator's scored window k is model fold k scored on test fold k+1, so scored window \"19\" is test fold 20"
 }
