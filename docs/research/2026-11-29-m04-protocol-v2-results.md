@@ -11,6 +11,7 @@
 - **Errata:**
   - 2026-11-29 (#202): the wording is corrected, and a causal hour baseline is added.
   - 2026-11-29 (#203): the Thai mirror's early-stop condition reads "lower bound not above 0", as the English does.
+  - 2026-11-29 (#204): the last bullet of "What this does and does not settle" is superseded by `2026-11-29-m04-v3-proposal.md` §1.
 
   No number or verdict changed.
 
@@ -62,7 +63,7 @@ The verdicts are `app.learning.v2_gates.walk_forward_verdict` applied to each re
   - other model families.
 
   Those need a **new protocol version**. Any look at subgroups of these scored rows only generates hypotheses for it.
-- **Owner decision before any v3 run.** v1 §8.4 said not to retrain on the same history after a failure. v2 amended that only because v1 had fitted no model. v2 has now fitted three, so whether v3 may train on 2010–2023 again is the owner's call. Until then, v3 can only be a proposal, with no runs. That proposal will carry N forward across versions, declare that v2 informed its design, and test information B0 lacks.
+- **Erratum 2026-11-29 (#204):** superseded by `2026-11-29-m04-v3-proposal.md` §1. The original text follows. **Owner decision before any v3 run.** v1 §8.4 said not to retrain on the same history after a failure. v2 amended that only because v1 had fitted no model. v2 has now fitted three, so whether v3 may train on 2010–2023 again is the owner's call. Until then, v3 can only be a proposal, with no runs. That proposal will carry N forward across versions, declare that v2 informed its design, and test information B0 lacks.
 
 ---
 
@@ -87,5 +88,5 @@ The verdicts are `app.learning.v2_gates.walk_forward_verdict` applied to each re
   - สิ่งที่ผลนี้ยืนยันได้คือ ไม่พบ edge ด้านทิศทางที่ตรวจจับได้ภายใต้ gate ของ v2 ในระดับ EV proxy ส่วนระดับ system (G3) ยังไม่ได้รัน
 - **ขั้นต่อไป:**
   - v3 ต้องเป็น protocol version ใหม่ที่ทดสอบข้อมูลชุดอื่นซึ่ง B0 ไม่มี
-  - การจะเทรนบน 2010–2023 ซ้ำหลังจาก v2 fit โมเดลไปแล้ว เป็นเรื่องที่เจ้าของต้องตัดสิน (v1 §8.4)
+  - **erratum 2026-11-29 (#204):** ข้อนี้ถูกแทนที่ด้วย `2026-11-29-m04-v3-proposal.md` §1 ข้อความเดิมคือ: การจะเทรนบน 2010–2023 ซ้ำหลังจาก v2 fit โมเดลไปแล้ว เป็นเรื่องที่เจ้าของต้องตัดสิน (v1 §8.4)
   - ระหว่างรอ v3 ทำได้แค่ proposal ยังไม่รัน
