@@ -6,7 +6,8 @@ reading of the result after it is seen.
 Windows:
 - A **model refusal** (`TrainingRefused` because the temperature fit hit its search edge,
   or any message not listed in `DATA_REFUSALS`) is a failed window: not positive in the
-  sign test, below the per-window floor, and still judged by G2(b).
+  sign test, below the per-window floor, and still judged by G2(b) unless it is thin.
+  G1a reports it in both of its branches.
 - A **data refusal** (a message in `DATA_REFUSALS`), a skipped window, or a window with
   fewer thinned rows than `THIN_SHARE` of the scored windows' median is **not covered**:
   it leaves the window tests and G2(b), and k_F is recomputed on the covered windows.
@@ -44,7 +45,12 @@ median over the not-data-refused scored windows is not covered: it is thin overa
 data gap, such as 2023 H1), and the per-window skill floor and the fixed +0.04 G2b margin
 are size-blind. The bound is relative, so it needs no assumed design size. A model refusal
 still fails G1a even on a thin window, because the refusal is the fit's and not the
-window's data. Fixed from row counts before any model result."""
+window's data. Fixed from row counts before any model result.
+
+A relative bound cannot flag a run that is thin everywhere. That case is left to the
+data, not to this rule: the counted export is pinned by content hash with its per-window
+n_eff in the protocol record (median about 227, smallest non-thin window 206), and the
+pooled bounds and every ECE noise floor are computed at the run's own size."""
 DATA_REFUSALS = (
     "too few train rows for a purged early-stopping slice",
     "training needs labelled train and validation rows",
@@ -83,17 +89,16 @@ def walk_forward_verdict(result: dict[str, Any]) -> dict[str, Any]:
     gates: dict[str, dict[str, Any]] = {}
 
     n = len(covered)
+    detail = {"covered": n, "thin": thin, "thin_bound": bound,
+              "model_refused": sorted(model_refused)}  # fmt: skip
     if n < MIN_COVERED:
-        gates["G1a"] = {"pass": False, "status": "not covered", "covered": n, "thin": thin,
-                        "thin_bound": bound}  # fmt: skip
+        gates["G1a"] = {"pass": False, "status": "not covered", **detail}
     else:
         need = k_f(n)
         positive = sum(1 for k, w in covered.items() if k not in model_refused and w["skill"] > 0)
         floor_ok = not model_refused and all(w["skill"] >= FLOOR for w in covered.values())
         ok = result["brier_skill"]["lower"] > 0 and positive >= need and floor_ok
-        gates["G1a"] = _gate(ok, covered=n, k_f=need, positive=positive, floor_ok=floor_ok,
-                             model_refused=sorted(model_refused), thin=thin,
-                             thin_bound=bound)  # fmt: skip
+        gates["G1a"] = _gate(ok, k_f=need, positive=positive, floor_ok=floor_ok, **detail)
     gates["G1b"] = _gate(result["direction_skill"]["lower"] > 0)
     ece = result["ece"]
     gates["G2a"] = _gate(ece["ece_sweep"] <= ece["noise_q50"] + POOLED_ECE_MARGIN)
