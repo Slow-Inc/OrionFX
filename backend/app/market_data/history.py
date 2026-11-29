@@ -21,8 +21,10 @@ Resampling and gaps:
   Scheduled closures are never gaps. Missing minutes inside an M5 slot are not a gap
   (live cannot see them either).
 - The schedule comes from the data source. `audit` checks it against each chunk on
-  import: bars inside a closed period (the schedule does not fit the source) and
-  unexpected gaps are counted in the report. The bars are stored either way.
+  import: bars inside a closed period and unexpected gaps are counted in the report.
+  Bars inside a closed period are not stored (#132): `observe` needs session-contiguous
+  bars, and a stored closed-slot bar broke every technique window spanning it. Data
+  imported before that change must be re-imported under a new dataset version.
 
 No-trade minutes (`NO_TRADE_FILL`, pre-declared per source). A source such as FirstRate
 leaves out minutes with no trade, so a missing minute there is not missing data. Between
@@ -81,6 +83,7 @@ from app.market_data.port import HistoricalBarSource, M1Bar
 from app.market_data.session import MAX_CLOSED, ScheduleAudit, SessionSchedule, audit
 from app.market_data.sources import (
     NO_TRADE_FILL,
+    SOURCE_SCHEDULES,
     HoldoutToken,
     SourceRegistry,
     require_unsealed,
@@ -114,7 +117,8 @@ class ImportReport:
         return sum(self.filled_runs)
 
     def in_closed(self, tf: Timeframe) -> int:
-        """Bars inside a scheduled closure: the source's schedule does not fit its data."""
+        """Bars found inside a scheduled closure (counted, not stored): the source trades
+        where the schedule says closed."""
         return sum(c.audits[tf].in_closed for c in self.chunks)
 
     def unexpected_gaps(self, tf: Timeframe) -> int:
@@ -153,8 +157,11 @@ def import_history(
     store = CandleStore(conn, dataset_version=dataset_version)
     oldest = store.earliest_open(symbol, Timeframe.M5)
     if oldest is not None and start < oldest:
+        known = SOURCE_SCHEDULES.get(data_source)
         before = _validated(source.m1_bars(start, oldest), clock(), Counter(), start, set())
-        if next(before, None) is not None:
+        # rows in a closed slot are never stored, so they do not make the stored version start
+        # later: only an expected row before `oldest` would extend it backwards
+        if any(known is None or known.expects(floor_time(b.open_time, M5), M5) for b in before):
             raise ValueError(
                 f"{dataset_version} starts at {oldest}: extending a stored version"
                 " backwards is refused, import a new dataset version"
@@ -197,7 +204,11 @@ def _import_chunk(
     seed = prev[Timeframe.M5][-1].open_time if prev[Timeframe.M5] else None
     built = _resample(symbol, bars, schedule, seed=seed, end=end)
     for b in built:
-        store.save(b)
+        # A bar inside a scheduled closure is counted by the audit (`in_closed`) but not
+        # stored: every technique window that spanned it would break, since `observe`
+        # needs session-contiguous bars (HistData trades through the NY break).
+        if schedule.expects(b.open_time, TIMEFRAME_DURATION[b.timeframe]):
+            store.save(b)
     audits = {}
     for tf in Timeframe:
         mine = [b for b in built if b.timeframe is tf]
