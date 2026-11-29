@@ -17,6 +17,7 @@ decision) · ⛔ blocked (needs an external resource) · 🔴 **UNTRACKED** (MD-
 | Item | Status | Gate | Next action |
 |---|---|---|---|
 | T4 bootstrap: hooks, guards, CI `guards` job, memory, records, governance docs | ✅ | — | #1, merged via PR #2 |
+| M04 protocol v2 (#132, PR #199): pre-registered, targets set by the agent and not reviewed by the owner | ⏸️ parked | owner allows one more review round on #199; owner certification via #184 | push `862f463`, 0/0, merge, hash, register, run B0 + A/A (handoff §10) |
 | `docs/agents/issue-tracker.md` + `docs/agents/triage-labels.md` + labels | ✅ | — | Done 2026-11-27 via `/setup-matt-pocock-skills` + T4 delta |
 | CI `lint`/`typecheck`/`test` (backend) + local `verify` | ✅ | — | #5 |
 | CI `frontend` job (Bun 1.4.5: lint/typecheck/test/build) | ✅ | — | #79 / PR #80. Local `.claude/t4.json` `verify` still covers only the backend |

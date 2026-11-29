@@ -6,6 +6,18 @@
 
 ---
 
+## M04 protocol v2 groundwork: thin rule, G1a refusal detail, v5 viability, counted export (2026-11-29, AFK; tdd + verify ran; local simplify/code-review/scrutinize not run, OpenCode reviewed each head; security-review n-a)
+
+**Shipped:**
+- #197 (thin-window rule);
+- #198 (G1a `model_refused` in both branches);
+- the v5 viability rerun and the B0 feature pre-declaration on #132;
+- the counted export `sha256:e8cc4ed4…`, verified against the provisional one per fold.
+
+**Not shipped:** #199 (protocol v2) is parked at the 5-round review cap. Its fix is held locally (`862f463`).
+
+**Evidence:** #132 comments 7253705046, 7253733228, 7254083624 and 7255810897.
+
 ## M07 news veto outcome report (2026-11-28, /tdd + review subagent (code-review + scrutinize lens), security-review n-a, branch `feat/116-veto-report`)
 
 **Goal:** measure whether the news veto (#115) saves losses or misses gains, so `NEWS_VETO_IMPACT` can be tuned on Shadow/Demo data (#116, PRD #114).
