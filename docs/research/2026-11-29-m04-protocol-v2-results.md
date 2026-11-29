@@ -12,6 +12,8 @@
   - 2026-11-29 (#202): the wording is corrected, and a causal hour baseline is added.
   - 2026-11-29 (#203): the Thai mirror's early-stop condition reads "lower bound not above 0", as the English does.
 
+  - 2026-11-29 (#204): the last bullet of "What this does and does not settle" called the v3 data question the owner's call. It was decided as option A by the agent under the owner's goal brief §1, with the advisor, and the owner can veto before v3's hash (see the v3 proposal §1).
+
   No number or verdict changed.
 
 ## Result
