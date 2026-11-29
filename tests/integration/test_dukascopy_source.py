@@ -24,6 +24,7 @@ from app.market_data.dukascopy import (
     check_day,
     day_url,
     decode_candles,
+    price_divisor,
 )
 from app.market_data.history import import_history
 from app.market_data.session import XAUUSD_NY_1700
@@ -93,6 +94,45 @@ def test_the_decoder_reads_big_endian_candles_at_the_price_divisor() -> None:
                                                 D("2063.7"))  # fmt: skip
     assert a.volume == D("1.25")
     assert PRICE_DIVISOR == 1000  # [PROPOSED] three decimals for XAUUSD; checked on fetch
+
+
+def _encode_at(divisor: int, rows: list[tuple[int, float, float, float, float, float]]) -> bytes:
+    raw = b"".join(
+        struct.pack(">5if", s, *(round(p * divisor) for p in (o, c, lo, h)), v)
+        for s, o, c, lo, h, v in rows
+    )
+    return lzma.compress(raw, format=lzma.FORMAT_ALONE)
+
+
+@pytest.mark.parametrize(
+    ("symbol", "price"),
+    [("XAUUSD", "2063.125"), ("XAGUSD", "21.083"), ("EURUSD", "1.30791")],
+)
+def test_regression_205_each_symbol_decodes_at_its_own_scale(symbol: str, price: str) -> None:
+    """Measured on 2026-11-29: EURUSD decoded at XAUUSD's 1/1000 read 130.791, not 1.30791."""
+    divisor = price_divisor(symbol)
+    raw = _encode_at(divisor, [(0, float(price), float(price), float(price), float(price), 1.0)])
+    (candle,) = decode_candles(raw, date(2024, 1, 2), divisor=divisor)
+    assert candle.open == D(price)
+    assert price_divisor("XAUUSD") == PRICE_DIVISOR == 1000
+
+
+def test_regression_205_an_unknown_symbol_has_no_scale_and_no_source() -> None:
+    with pytest.raises(ValueError, match="no verified price scale"):
+        price_divisor("USDJPY")
+    with pytest.raises(ValueError, match="no verified price scale"):
+        DukascopyM1Source(DukascopyFetcher(Path("unused")), symbol="USDJPY")
+
+
+def test_regression_205_the_source_decodes_at_its_symbols_scale(tmp_path: Path) -> None:
+    day = date(2024, 1, 2)
+    raw = _encode_at(100_000, [(0, 1.0952, 1.0953, 1.0951, 1.0954, 2.0)])
+    files = {day_url("EURUSD", side, day): raw for side in ("BID", "ASK")}
+    fetcher = DukascopyFetcher(tmp_path, transport=FakeTransport(files), sleep=FakeSleep())
+    source = DukascopyM1Source(fetcher, symbol="EURUSD")
+    start = datetime(2024, 1, 2, tzinfo=UTC)
+    (bar,) = list(source.m1_bars(start, start + M1))
+    assert bar.open == D("1.0952") and bar.close == D("1.0953")
 
 
 def test_an_empty_file_is_a_day_without_data() -> None:

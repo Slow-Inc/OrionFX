@@ -51,6 +51,7 @@ from app.market_data.session import SATURDAY
 
 __all__ = [
     "PRICE_DIVISOR",
+    "PRICE_DIVISORS",
     "USER_AGENT",
     "Candle",
     "DukascopyFetcher",
@@ -59,11 +60,17 @@ __all__ = [
     "check_day",
     "day_url",
     "decode_candles",
+    "price_divisor",
 ]
 
 BASE = "https://datafeed.dukascopy.com/datafeed"
 PRICE_DIVISOR = 1000
 """XAUUSD prices are stored as integers of 1/1000 [PROPOSED: verify on a known day]."""
+PRICE_DIVISORS = {"XAUUSD": PRICE_DIVISOR, "XAGUSD": 1000, "EURUSD": 100_000}
+"""Each symbol's price scale, listed only once verified on a known day (#205, 2026-11-29):
+XAGUSD opens at 21.083 on 2022-06-15 at 1/1000; EURUSD at 1.30791 on 2012-03-14 at
+1/100000 (at 1/1000 it read 130.791). A symbol not listed is refused, never decoded at a
+guessed scale."""
 RECORD = struct.Struct(">5if")
 MAX_RECORDS = 24 * 60
 """A day file holds at most one candle per minute."""
@@ -98,7 +105,14 @@ def day_url(symbol: str, side: str, day: date) -> str:
     )
 
 
-def decode_candles(raw: bytes, day: date) -> list[Candle]:
+def price_divisor(symbol: str) -> int:
+    """The verified price scale of a symbol's day files; an unlisted symbol fails closed."""
+    if symbol not in PRICE_DIVISORS:
+        raise ValueError(f"{symbol!r} has no verified price scale (PRICE_DIVISORS, #205)")
+    return PRICE_DIVISORS[symbol]
+
+
+def decode_candles(raw: bytes, day: date, *, divisor: int = PRICE_DIVISOR) -> list[Candle]:
     if not raw:
         return []
     if len(raw) > MAX_RAW:
@@ -115,7 +129,7 @@ def decode_candles(raw: bytes, day: date) -> list[Candle]:
     if len(data) % RECORD.size:
         raise ValueError(f"{day}: {len(data)} bytes is not a whole number of 24-byte records")
     start = datetime(day.year, day.month, day.day, tzinfo=UTC)
-    scale = Decimal(PRICE_DIVISOR)
+    scale = Decimal(divisor)
     out: list[Candle] = []
     previous = -1
     for s, o, c, lo, h, v in RECORD.iter_unpack(data):
@@ -213,6 +227,7 @@ class DukascopyM1Source:
     def __init__(self, fetcher: DukascopyFetcher, symbol: str = "XAUUSD") -> None:
         self._fetcher = fetcher
         self._symbol = symbol
+        self._divisor = price_divisor(symbol)  # refuses a symbol with no verified scale
 
     def m1_bars(self, start: datetime, end: datetime) -> Iterator[M1Bar]:
         day = start.astimezone(UTC).date()
@@ -223,9 +238,11 @@ class DukascopyM1Source:
             day += timedelta(days=1)
 
     def _day(self, day: date) -> Iterator[M1Bar]:
-        bid = decode_candles(self._fetcher.day_file(self._symbol, "BID", day), day)
+        bid = decode_candles(self._fetcher.day_file(self._symbol, "BID", day), day,
+                             divisor=self._divisor)  # fmt: skip
         ask = {c.open_time: c for c in
-               decode_candles(self._fetcher.day_file(self._symbol, "ASK", day), day)}  # fmt: skip
+               decode_candles(self._fetcher.day_file(self._symbol, "ASK", day), day,
+                              divisor=self._divisor)}  # fmt: skip
         for c in bid:
             if c.volume <= 0:
                 continue  # no tick in that minute
