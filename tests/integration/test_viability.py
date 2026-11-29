@@ -6,9 +6,13 @@ production ATR_M15 (the snapshot's technique). Hand-built bars where the answer 
   UP when d = k*R <= 12, FLAT otherwise.
 No real data."""
 
+import json
+import runpy
 import sqlite3
-from datetime import UTC, datetime
+import sys
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -21,9 +25,10 @@ from app.market_data.session import XAUUSD_NY_1700
 from app.market_data.sources import Sealed, SourceRegistry
 from app.market_data.store import CandleStore
 from app.storage.db import transaction
-from app.validation.viability import run_viability, to_markdown
+from app.validation.viability import _window_end, run_viability, to_markdown
 
 D = Decimal
+ROOT = Path(__file__).resolve().parents[2]
 KS = (D("1.0"), D("1.25"), D("1.5"), D("2.0"))
 H1 = Horizon(Timeframe.H1, 1)
 # Wednesday 2023-03-01: before US DST, so the NY break is 22:00-23:00 UTC.
@@ -150,3 +155,64 @@ def test_new_york_hours_are_the_ny_session_even_inside_london_hours() -> None:
     assert _session_of(datetime(2023, 3, 1, 12, 59, tzinfo=UTC)) == "london"
     assert _session_of(datetime(2023, 3, 1, 21, 59, tzinfo=UTC)) == "ny"  # 16:59 NY
     assert _session_of(datetime(2023, 3, 1, 22, tzinfo=UTC)) == "asia"
+
+
+def test_a_multi_bar_horizon_reaches_a_barrier_one_bar_cannot(conn: sqlite3.Connection) -> None:
+    """R = 20 with the bid climbing 12 an hour: over H1x1 (+12) nothing reaches d = 20, but
+    over H1x2 (+24) every labelled row is UP. The era purges rows whose 2 h window ends
+    past it."""
+    _store(conn, D(20))
+    one = _run(conn, ks=(D("1.0"),)).per_k[D("1.0")].groups["all"].stats
+    two_r = _run(conn, ks=(D("1.0"),), horizon=Horizon(Timeframe.H1, 2))
+    two = two_r.per_k[D("1.0")].groups["all"].stats
+    assert one.flat == one.rows and one.up == 0
+    assert two.rows == one.rows - 4  # the last hour of decision points is purged
+    assert two.up == two.rows and two.flat == 0
+    assert two_r.to_json()["horizon"] == "H1x2"
+
+
+def test_the_cli_runs_a_multi_bar_horizon(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _store(conn, D(20))
+    conn.commit()
+    db = Path(conn.execute("PRAGMA database_list").fetchone()[2])
+    out = tmp_path / "viab"
+    monkeypatch.setattr(sys, "argv", [
+        "viability.py", "--db", str(db), "--version", "v", "--era-start", "2023-03-01",
+        "--era-end", "2023-03-02", "--horizon-bars", "2", "--k", "1.0",
+        "--out", str(out)])  # fmt: skip
+    runpy.run_path(str(ROOT / "scripts" / "viability.py"), run_name="__main__")
+    assert json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["horizon"] == "H1x2"
+
+
+def test_a_window_that_crosses_the_daily_break_past_the_era_end_is_purged(
+    conn: sqlite3.Connection,
+) -> None:
+    """The era ends at 23:00 UTC, the end of the NY break. A 21:45 decision's H1 window is
+    21:45-22:00 then 23:00-23:45 (the break is skipped), so it ends past the era: it is
+    purged, not counted as a row with no label."""
+    _store(conn, D(11))
+    r = _run(conn, era_end=datetime(2023, 3, 1, 23, tzinfo=UTC), ks=(D("1.0"),))
+    stats = r.per_k[D("1.0")].groups["all"].stats
+    assert stats.missing == 0
+    assert stats.rows == 84  # 00:15..21:00: 21:15, 21:30 and 21:45 are purged, not dropped
+
+
+def test_the_cli_refuses_a_horizon_below_one_bar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["viability.py", "--db", str(tmp_path / "x.db"),
+                                      "--version", "v", "--horizon-bars", "0"])  # fmt: skip
+    with pytest.raises(SystemExit) as exc:
+        runpy.run_path(str(ROOT / "scripts" / "viability.py"), run_name="__main__")
+    assert exc.value.code == 2
+
+
+def test_a_friday_day_long_window_ends_on_monday_after_the_weekend() -> None:
+    """XAUUSD_NY_1700 in March 2023 (EST): Friday closes 22:00 UTC, Sunday reopens 23:00 UTC.
+    A Friday 20:00 H1x24 window holds 2 h on Friday and 22 h from the reopen."""
+    fri = datetime(2023, 3, 3, 20, tzinfo=UTC)
+    end = _window_end(XAUUSD_NY_1700, fri, Horizon(Timeframe.H1, 24))
+    assert end == datetime(2023, 3, 6, 21, tzinfo=UTC)
+    assert _window_end(None, fri, Horizon(Timeframe.H1, 24)) == fri + timedelta(hours=24)
