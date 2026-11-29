@@ -152,7 +152,25 @@ def test_a_window_thinner_than_half_the_design_n_eff_is_not_covered() -> None:
     assert g["covered"] == 19 and g["k_f"] == k_f(19) and g["thin"] == ["19"]
     assert g["pass"] and v["gates"]["G2b"]["pass"] and v["status"] == "pass"
     r["per_window"]["19"]["ece"]["n_eff"] = 80  # at the bound: covered and judged
-    assert not walk_forward_verdict(r)["gates"]["G1a"]["pass"]
+    v = walk_forward_verdict(r)
+    assert not v["gates"]["G1a"]["pass"] and not v["gates"]["G2b"]["pass"]
+
+
+def test_a_model_refusal_fails_g1a_even_on_a_thin_window() -> None:
+    """Fail-closed: the refusal is the fit's, so thinness does not excuse it."""
+    r = _result(refused_folds={"19": MODEL_REFUSAL})
+    r["per_window"]["19"]["ece"]["n_eff"] = 79
+    g = walk_forward_verdict(r)["gates"]["G1a"]
+    assert g["thin"] == ["19"] and g["covered"] == 19 and not g["pass"]
+
+
+def test_thin_windows_can_leave_too_few_covered_and_are_still_reported() -> None:
+    r = _result()
+    for k in range(6):
+        r["per_window"][str(k)]["ece"]["n_eff"] = 50
+    v = walk_forward_verdict(r)
+    assert v["status"] == "not covered" and v["gates"]["G1a"]["covered"] == 14
+    assert v["gates"]["G1a"]["thin"] == ["0", "1", "2", "3", "4", "5"]
 
 
 def test_g2b_ignores_refused_windows_and_checks_each_covered_window() -> None:

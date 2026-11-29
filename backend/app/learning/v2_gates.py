@@ -10,7 +10,7 @@ Windows:
 - A **data refusal** (a message in `DATA_REFUSALS`), a skipped window, or a window with
   fewer than `MIN_WINDOW_N_EFF` thinned rows is **not covered**: it leaves the window
   tests and G2(b), and k_F is recomputed on the covered windows. With too few covered
-  windows G1a is "not covered".
+  windows G1a is "not covered". A model refusal fails G1a even on a thin window.
 
 Gates evaluated here (walk-forward tier only; G3, G4 and G6 need the system tier):
 - G1a: pooled 3-class Brier-skill LB > 0, at least k_F covered windows positive, no covered
@@ -35,11 +35,13 @@ ALPHA = 0.05
 POOLED_ECE_MARGIN = 0.02
 WINDOW_ECE_MARGIN = 0.04
 MIN_COVERED = 15
+"""Fewer covered windows than this and G1a is "not covered" (protocol v2 section 4)."""
 MIN_WINDOW_N_EFF = 80
 """A scored window with fewer thinned rows than this (half the design's ~160) is not
-covered: the per-window floor and the G2b margin were set for the design's n_eff, so a
-data gap (2023 H1) is not judged by them. Fixed from row counts before any model result."""
-"""Fewer covered windows than this and G1a is "not covered" (protocol v2 section 4)."""
+covered: such a window is thin overall (a data gap, 2023 H1), and neither the per-window
+floor nor the G2b margin is reliable at that size. A model refusal still fails G1a even
+on a thin window: the refusal is the fit's, not the window's data. Fixed from row counts
+before any model result."""
 DATA_REFUSALS = (
     "too few train rows for a purged early-stopping slice",
     "training needs labelled train and validation rows",
@@ -78,7 +80,7 @@ def walk_forward_verdict(result: dict[str, Any]) -> dict[str, Any]:
 
     n = len(covered)
     if n < MIN_COVERED:
-        gates["G1a"] = {"pass": False, "status": "not covered", "covered": n}
+        gates["G1a"] = {"pass": False, "status": "not covered", "covered": n, "thin": thin}
     else:
         need = k_f(n)
         positive = sum(1 for k, w in covered.items() if k not in model_refused and w["skill"] > 0)
