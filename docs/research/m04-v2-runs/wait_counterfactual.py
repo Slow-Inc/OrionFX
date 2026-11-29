@@ -2,7 +2,7 @@
 development data. It runs both rules the proposal names:
 - WAIT on B0's own P(FLAT);
 - WAIT on the causal hour-of-day prior's P(FLAT), taken from earlier windows only. Trades
-  in the first window have no earlier window and are left out of this arm, and counted.
+  with no earlier count for their hour are left out of this arm, and counted by fold.
 
 Run: `uv run python docs/research/m04-v2-runs/wait_counterfactual.py <b0 full result .json>
 <b0 .scored.jsonl>`.
@@ -56,16 +56,17 @@ def main() -> None:
     counts: dict[int, dict[int, list[int]]] = defaultdict(lambda: defaultdict(lambda: [0, 0, 0]))
     for r in scored:
         counts[r["model_fold"]][datetime.fromtimestamp(r["as_of"], UTC).hour][r["label"]] += 1
-    rows, no_history = [], 0
+    rows, no_history = [], Counter()
     for t in trades:
         r = by_time[t["entry"]]
         hour = datetime.fromtimestamp(r["as_of"], UTC).hour
         c = [sum(w[hour][k] for f, w in counts.items() if f < r["model_fold"]) for k in range(3)]
         if sum(c) == 0:
-            no_history += 1
+            no_history[r["model_fold"]] += 1
             continue
         rows.append((c[2] / sum(c), t["pnl"]))
-    print(f"causal hour prior: {no_history} trades have no earlier window")
+    print(f"causal hour prior: {no_history.total()} trades have no earlier window"
+          f" (by fold: {dict(sorted(no_history.items()))})")  # fmt: skip
     report("causal hour prior P(FLAT)", rows)
 
 

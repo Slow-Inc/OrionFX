@@ -8,8 +8,8 @@
   - **Checks:** the script refuses a duplicate `as_of` (none) and any unmatched trade (none).
 - **Sample:**
   - **B0 rule:** all 3,389 out-of-sample walk-forward proxy trades of B0, over the 20 scored windows (2013-07 → 2023-06-19).
-  - **Hour-prior rule:** 3,218 of those trades. The 171 in the first scored window have no earlier window to take the prior from.
-- **Who ran and verified it:** the agent, 2026-11-29. The committed script prints the numbers below from the two inputs, and their sha256 values match `verdicts.json`.
+  - **Hour-prior rule:** 3,218 of those trades. The other 171 have no earlier count for their hour, and the script counts them by fold: all 171 are in fold 0, the first scored window.
+- **Who ran and verified it:** the agent, 2026-11-29. The committed script prints the numbers below from the two inputs, and their sha256 values match `verdicts.json`. `tests/unit/validation/test_wait_counterfactual.py` pins the script's logic on a synthetic input: the quartiles, the kept mean, the causal prior, the by-fold count and both refusals.
 
 **WAIT on B0's P(FLAT)**
 
@@ -35,8 +35,8 @@ Skipping Q4 leaves a kept mean of −1.038 per trade (overall −0.996).
 
 **Reading: the answer is no, for both rules.**
 - **Every quartile is net-negative under both rules,** from −0.66 to −1.27 per trade against a stressed cost of 1.07.
-- **The high-P(FLAT) quartile is never the worst.** Under B0's P(FLAT) it is the least-losing, because its moves are smaller, not because it wins more often. So WAIT when P(FLAT) is high skips some of the less-bad trades, and leaves the kept trades worse per trade under both rules.
-- **No quartile is profitable,** so no WAIT threshold on either predictor creates an edge.
+- **The high-P(FLAT) quartile is never the worst.** Under B0's P(FLAT) it is the least-losing. That is not a directional edge: its win rate is the lowest (0.44). Its trades carry the widest barriers (mean d 17.0, against 6.4 in Q1), so the fixed cost is a smaller share of d. The gross per-trade P&L before cost is +0.41 in Q4, +0.02 in Q1 and Q2, and −0.15 in Q3 (computed from the same inputs; not printed by the script). So WAIT when P(FLAT) is high skips the less-bad trades, and leaves the kept trades worse per trade under both rules.
+- **No quartile is profitable, and the Q4 cut finds no edge under either rule.** A finer threshold sweep inside a quartile was not run.
 
 This sets item 1's economic baseline: a dedicated FLAT model must make the kept trades profitable, not merely fewer. Item 1 remains to be tested under option A.
 
@@ -44,9 +44,9 @@ This sets item 1's economic baseline: a dedicated FLAT model must make the kept 
 
 **ภาษาไทย:** การสำรวจที่ไม่นับผล บนข้อมูล development ตอบคำถามของข้อ 0 ที่ประกาศไว้ในข้อเสนอ v3 §3 โดยรันทั้งสองกฎ
 - **WAIT ตาม P(FLAT) ของ B0:** 3,389 เทรด ทุก quartile ขาดทุน (−0.66 ถึง −1.22 ต่อเทรด) ถ้าข้าม Q4 เทรดที่เหลือขาดทุนเฉลี่ย −1.106
-- **WAIT ตาม P(FLAT) จาก prior ตามชั่วโมงแบบ causal:** 3,218 เทรด ไม่รวม 171 เทรดในหน้าต่างแรกที่ยังไม่มีหน้าต่างก่อนหน้า ทุก quartile ขาดทุน (−0.87 ถึง −1.27 ต่อเทรด) ถ้าข้าม Q4 เทรดที่เหลือขาดทุนเฉลี่ย −1.038
+- **WAIT ตาม P(FLAT) จาก prior ตามชั่วโมงแบบ causal:** 3,218 เทรด ไม่รวม 171 เทรดที่ไม่มีข้อมูลชั่วโมงนั้นจากหน้าต่างก่อนหน้า สคริปต์นับแยกตาม fold แล้วพบว่าทั้งหมดอยู่ใน fold 0 ซึ่งเป็นหน้าต่างแรก ทุก quartile ขาดทุน (−0.87 ถึง −1.27 ต่อเทรด) ถ้าข้าม Q4 เทรดที่เหลือขาดทุนเฉลี่ย −1.038
 
-**คำตอบคือไม่ ทั้งสองกฎ** ไม่มี quartile ใดทำกำไร quartile ที่ P(FLAT) สูงไม่เคยเป็นกลุ่มที่แย่ที่สุด การ WAIT เมื่อ P(FLAT) สูงจึงทำให้เทรดที่เหลือแย่ลงต่อเทรดภายใต้ทั้งสองกฎ ไม่มีเกณฑ์ WAIT ใดบน predictor ทั้งสองตัวที่สร้าง edge ได้
+**คำตอบคือไม่ ทั้งสองกฎ** ไม่มี quartile ใดทำกำไร quartile ที่ P(FLAT) สูงไม่เคยเป็นกลุ่มที่แย่ที่สุด แต่นั่นไม่ใช่ edge ด้านทิศทาง เพราะอัตราชนะต่ำที่สุด (0.44) เทรดในกลุ่มนี้มี barrier กว้างที่สุด (d เฉลี่ย 17.0 เทียบกับ 6.4 ใน Q1) ต้นทุนที่คงที่จึงคิดเป็นสัดส่วนของ d น้อยกว่า การ WAIT เมื่อ P(FLAT) สูงจึงทำให้เทรดที่เหลือแย่ลงต่อเทรดภายใต้ทั้งสองกฎ การตัดที่ Q4 ไม่พบ edge ภายใต้ทั้งสองกฎ ส่วนการไล่เกณฑ์ที่ละเอียดกว่า quartile ยังไม่ได้รัน
 
 ผลนี้คือ baseline ด้านเศรษฐกิจของข้อ 1 โมเดล FLAT โดยเฉพาะต้องทำให้เทรดที่เหลือมีกำไร ไม่ใช่แค่ทำให้จำนวนเทรดน้อยลง ข้อ 1 ยังต้องทดสอบภายใต้ทาง A
 
