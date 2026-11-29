@@ -1,7 +1,7 @@
 # docs/research — index & status
 
 Research notes: library/broker/model investigations that inform PRDs and ADRs. Status: `LIVING` = keep current · `SNAPSHOT` = point-in-time (don't edit,
-add new) · `ARCHIVED` = superseded · `TEMPLATE` · `PROPOSED` = a proposal that is not yet hashed and has no runs · `PRE-REGISTERED` = a hashed research protocol fixed before its runs (a change is a new version; not owner-certified; never a delivery or a promotion).
+add new) · `ARCHIVED` = superseded · `TEMPLATE` · `PROPOSED` = a proposal that is not yet hashed and has no counted runs (uncounted exploration may be recorded) · `PRE-REGISTERED` = a hashed research protocol fixed before its runs (a change is a new version; not owner-certified; never a delivery or a promotion).
 
 > **Start here:** master plan §5.2 lists what must be verified in implementation (library versions, EA/Python bridge, DB migration tool, vector index, chart license).
 
