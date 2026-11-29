@@ -27,6 +27,7 @@ import json
 import sqlite3
 import sys
 import time
+from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -136,14 +137,19 @@ def run_evaluate(args: argparse.Namespace) -> None:
     data = args.rows.read_bytes()
     rows = [json.loads(line) for line in data.decode("utf-8").splitlines()]
     t0 = time.perf_counter()
-    scored = score(rows, config, dataset_ref=args.dataset_ref, code_commit=args.commit)
+    scoring = score(rows, config, dataset_ref=args.dataset_ref, code_commit=args.commit)
+    scored = scoring.scored
     result = evaluate(scored, cost=float(STRESSED_COST.total), resamples=args.resamples,
                       seed=args.seed, floor_resamples=args.floor_resamples)  # fmt: skip
     result["config"] = config.as_json
+    result["refused_folds"] = {str(k): v for k, v in scoring.refused.items()}
     result["rows_sha256"] = hashlib.sha256(data).hexdigest()
     result["dataset_ref"], result["commit"] = args.dataset_ref, args.commit
     result["seconds"] = round(time.perf_counter() - t0, 1)
     args.out.write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
+    scored_path = args.out.with_suffix(".scored.jsonl")
+    lines = (json.dumps(asdict(s)) + "\n" for s in scored)  # every gate's inputs
+    scored_path.write_text("".join(lines), encoding="utf-8")
     print(json.dumps({k: result[k] for k in ("n_rows", "brier_skill", "ece", "ev_proxy")},
                      indent=1, default=str))  # fmt: skip
 

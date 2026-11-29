@@ -56,7 +56,9 @@ def _rows(seed: int = 7) -> list[dict[str, Any]]:
 
 @pytest.fixture(scope="module")
 def scored() -> list[Scored]:
-    return score(_rows(), CFG, dataset_ref="synthetic@wf", code_commit="test")
+    result = score(_rows(), CFG, dataset_ref="synthetic@wf", code_commit="test")
+    assert result.refused == {}
+    return result.scored
 
 
 def test_each_model_is_scored_only_on_the_next_folds_test_window(scored: list[Scored]) -> None:
@@ -77,6 +79,7 @@ def test_out_of_sample_skill_is_positive_on_a_learnable_signal(scored: list[Scor
     assert result["direction_skill"]["lower"] > 0  # x1 drives the direction
     ev = result["ev_proxy"]
     assert ev["days"] >= ev["days_traded"] and len(ev["daily_pnl"]) == ev["days"]
+    assert ev["daily_pnl"][0][0].startswith("2026-")  # day keys align series for PBO
     assert all("ece" in w for w in result["per_window"].values())
     assert set(result["per_window"]) == {"0", "1"}
     assert result["n_rows"] == len(scored) == 2 * BLOCK
@@ -112,4 +115,26 @@ def test_a_model_that_only_knows_when_flat_is_likely_has_no_direction_skill() ->
     assert result["direction_skill"]["point"] == pytest.approx(0.0, abs=1e-12)
     ev = result["ev_proxy"]
     assert ev["trades"] == 0 and ev["expectancy"] is None  # zero trades: no edge
-    assert ev["days"] > 0 and set(ev["daily_pnl"]) == {0.0}  # idle days stay in the series
+    assert ev["days"] > 0 and {x for _, x in ev["daily_pnl"]} == {0.0}  # idle days stay
+
+
+def test_a_refused_fold_is_recorded_and_scored_with_the_prior(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A fold whose training is refused (e.g. the temperature fit at its edge) is never
+    dropped: its window is scored with the train prior, so it can only lower the result."""
+    import app.learning.walkforward as wf
+
+    real = wf.train
+
+    def flaky(rows: list[dict[str, Any]], config: LightGBMConfig, **kw: Any) -> Any:
+        if kw["fold"] == 1:
+            raise ValueError("the temperature fit hit its search edge (T = 20)")
+        return real(rows, config, **kw)
+
+    monkeypatch.setattr(wf, "train", flaky)
+    result = score(_rows(), CFG, dataset_ref="synthetic@wf", code_commit="test")
+    assert set(result.refused) == {1}
+    window = [s for s in result.scored if s.model_fold == 1]
+    assert window and all(s.probs == s.prior for s in window)
+    assert ev_trades(window, cost=1.07) == []

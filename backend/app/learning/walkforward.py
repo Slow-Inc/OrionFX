@@ -37,8 +37,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from app.learning.evaluation import brier
-from app.learning.trainer import LightGBMConfig, examples, train
+from app.learning.evaluation import brier, class_prior
+from app.learning.trainer import LeakSuspected, LightGBMConfig, examples, train
 from app.prediction.adapters import lightgbm_native as adapter
 from app.validation.claimstats import (
     Interval,
@@ -85,26 +85,49 @@ def _test_folds(rows: list[dict[str, Any]]) -> list[int]:
     return sorted({k for r in rows if r["split"] == "development" for k in r["folds"]["test"]})
 
 
+@dataclass(frozen=True, slots=True)
+class Scoring:
+    scored: list[Scored]
+    refused: dict[int, str]
+    """Folds whose training was refused (`trainer.train` raised a ValueError that is not a
+    leak), with the reason. Their window is scored with the train-split class prior: no
+    skill and no trade, never dropped."""
+
+
 def score(
     rows: list[dict[str, Any]], config: LightGBMConfig, *, dataset_ref: str, code_commit: str
-) -> list[Scored]:
-    """Train fold k, score it on fold k+1's test window, for every consecutive pair."""
+) -> Scoring:
+    """Train fold k, score it on fold k+1's test window, for every consecutive pair. A leak
+    or a schema mismatch aborts the whole config; any other refusal of one fold's training
+    (the temperature fit at its edge, too few rows) is recorded, and that window is scored
+    with the prior so a refused fold can only lower the result."""
     out: list[Scored] = []
+    refused: dict[int, str] = {}
     for k, nxt in itertools.pairwise(_test_folds(rows)):
         if nxt != k + 1:
             continue  # a missing fold: never score a model two windows ahead
-        model = train(rows, config, fold=k, dataset_ref=dataset_ref, code_commit=code_commit)
         ex = examples(rows, config, "validation", fold=nxt)
         if not len(ex):
             continue
-        probs = model.predict_proba(ex.x)
-        p0, p1, p2 = (float(v) for v in model.train_prior)
+        try:
+            model = train(rows, config, fold=k, dataset_ref=dataset_ref, code_commit=code_commit)
+        except LeakSuspected:
+            raise
+        except ValueError as exc:
+            if "rows are" in str(exc):
+                raise  # another label version or feature schema: a bug, not a fold result
+            refused[k] = str(exc)
+            prior = class_prior(examples(rows, config, "train", fold=k).y)
+            probs = np.tile(prior, (len(ex), 1))
+        else:
+            probs, prior = model.predict_proba(ex.x), model.train_prior
+        p0, p1, p2 = (float(v) for v in prior)
         for i in range(len(ex)):
             row = (float(probs[i, 0]), float(probs[i, 1]), float(probs[i, 2]))
             out.append(Scored(k, float(ex.start[i]), float(ex.end[i]), float(ex.window_end[i]),
                               row, (p0, p1, p2), int(ex.y[i]), float(ex.distance[i]),
                               float(ex.move[i])))  # fmt: skip
-    return out
+    return Scoring(out, refused)
 
 
 def ev_trades(scored: list[Scored], *, cost: float) -> list[Trade]:
@@ -216,10 +239,11 @@ def _ev_proxy(trades: list[Trade], days: NDArray[np.float64], *, cost: float, re
     for t in trades:
         pnl_by_day[t.exit // DAY] += t.pnl
     series = [pnl_by_day.get(float(d), 0.0) for d in days]
+    keys = [datetime.fromtimestamp(float(d) * DAY, tz=UTC).date().isoformat() for d in days]
     out: dict[str, Any] = {
         "cost": cost, "trades": len(trades), "days": len(series),
         "days_traded": sum(1 for x in series if x != 0.0),
-        "daily_pnl": series,
+        "daily_pnl": [[k, x] for k, x in zip(keys, series, strict=True)],
         "daily_pnl_mean": _bound(mean_ci(series, block=BLOCK_DAYS, resamples=resamples,
                                          seed=seed, one_sided=True)),
         "expectancy": None, "edge_in_d": None, "cost_in_d": None,
