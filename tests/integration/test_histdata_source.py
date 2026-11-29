@@ -33,13 +33,15 @@ from app.market_data.histdata import (
     read_csv_member,
 )
 from app.market_data.history import import_history
-from app.market_data.session import XAUUSD_NY_1700
+from app.market_data.session import FX_NY_1700, XAUUSD_NY_1700
 from app.market_data.sources import (
+    DATA_ONLY_SOURCES,
     HOLDOUT,
     NO_TRADE_FILL,
     RETIRED_SOURCES,
     SEALED_FROM,
     SOURCE_SCHEDULES,
+    SOURCE_SYMBOLS,
     UNREAD_SLICE,
     Sealed,
     SourceConflict,
@@ -445,3 +447,52 @@ def test_regression_a_rerun_from_inside_a_closure_is_not_a_backward_extension(
                   end=datetime(2022, 7, 7, 4, tzinfo=UTC), clock=lambda: LATER)  # fmt: skip
     imp()
     imp()  # refused before the fix: "hd-rerun starts at 2022-07-06 22:00"
+
+
+# --- per symbol (#215) ---------------------------------------------------------------------
+
+
+def test_regression_215_the_fetcher_and_source_serve_a_cross_market_symbol(tmp_path: Path) -> None:
+    """XAGUSD's page, form, cache path and CSV member carry its own symbol; XAUUSD's are
+    unchanged (the defaults above)."""
+    rows = [(datetime(2019, 1, 2, 9), 15.5)]
+    zipped = _zip({"DAT_ASCII_XAGUSD_M1_2019.csv": _csv(rows)})
+    site, slept = FakeSite({"2019": zipped}), []
+    fetcher = HistDataFetcher(tmp_path, transport=site, sleep=slept.append, symbol="XAGUSD")
+    assert fetcher.fetch(Period(2019)) == zipped
+    assert site.calls[0][1].endswith("/1-minute-bar-quotes/xagusd/2019")
+    assert site.calls[1][3]["fxpair"] == "XAGUSD"
+    assert (tmp_path / "XAGUSD" / "HISTDATA_XAGUSD_M1_2019.zip").read_bytes() == zipped
+    (bar,) = HistDataM1Source(tmp_path, symbol="XAGUSD").m1_bars(
+        datetime(2019, 1, 1, tzinfo=UTC), datetime(2020, 1, 1, tzinfo=UTC))  # fmt: skip
+    assert bar.open == D("15.500")
+    assert HistDataM1Source(tmp_path, symbol="XAGUSD").symbol == "XAGUSD"
+    assert HistDataM1Source(tmp_path).periods() == []  # XAUUSD's cache is separate
+
+
+def test_regression_215_an_unlisted_symbol_is_refused() -> None:
+    with pytest.raises(ValueError, match="HistData symbol"):
+        HistDataM1Source(Path("unused"), symbol="USDJPY")
+    with pytest.raises(ValueError, match="HistData symbol"):
+        HistDataFetcher(Path("unused"), transport=FakeSite({}), sleep=[].append, symbol="usd")
+
+
+@pytest.mark.parametrize(
+    ("key", "symbol", "schedule"),
+    [("histdata-xagusd-eudst", "XAGUSD", XAUUSD_NY_1700),
+     ("histdata-eurusd-eudst", "EURUSD", FX_NY_1700)],
+)  # fmt: skip
+def test_regression_215_cross_market_histdata_keys_are_sealed_and_data_only(
+    key: str, symbol: str, schedule: object
+) -> None:
+    assert SOURCE_SYMBOLS[key] == symbol and key in DATA_ONLY_SOURCES
+    assert SOURCE_SCHEDULES[key] is schedule
+    assert SEALED_FROM[key] == SEALED_FROM["histdata-xauusd-eudst"]
+    assert NO_TRADE_FILL[key] == NO_TRADE_FILL["histdata-xauusd-eudst"]
+
+
+def test_regression_215_the_import_script_maps_each_symbol_to_its_key() -> None:
+    script = runpy.run_path(str(Path(__file__).parents[2] / "scripts" / "histdata_import.py"))
+    assert script["SOURCE"] == script["SOURCES"]["XAUUSD"] == SOURCE
+    for symbol, key in script["SOURCES"].items():
+        assert SOURCE_SYMBOLS[key] == symbol and key not in RETIRED_SOURCES

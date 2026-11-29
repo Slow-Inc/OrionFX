@@ -62,6 +62,7 @@ from app.market_data.port import M1Bar
 
 __all__ = [
     "GET_URL",
+    "HISTDATA_SYMBOLS",
     "MAX_ZIP",
     "USER_AGENT",
     "FetchFailed",
@@ -73,7 +74,11 @@ __all__ = [
 ]
 
 SITE = "https://www.histdata.com"
-PAGE_BASE = f"{SITE}/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/xauusd"
+PAGE_ROOT = f"{SITE}/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes"
+PAGE_BASE = f"{PAGE_ROOT}/xauusd"
+HISTDATA_SYMBOLS = frozenset({"XAUUSD", "XAGUSD", "EURUSD"})
+"""Symbols this module fetches and reads (#215). XAGUSD and EURUSD are data-only
+cross-market symbols; each has its own page, form pair, cache folder and CSV name."""
 GET_URL = f"{SITE}/get.php"
 MIN_INTERVAL = 3.0
 """Seconds between requests, at least: a polite client."""
@@ -93,6 +98,17 @@ EU_CLOCK = ZoneInfo("Europe/London")
 TOKEN = re.compile(r"[A-Za-z0-9_-]{1,128}")
 STAMP = re.compile(r"\d{8} \d{6}")
 PREFIX = "HISTDATA_XAUUSD_M1_"
+
+
+def _checked(symbol: str) -> str:
+    if symbol not in HISTDATA_SYMBOLS:
+        raise ValueError(f"{symbol!r} is not a HistData symbol here ({sorted(HISTDATA_SYMBOLS)})")
+    return symbol
+
+
+def _prefix(symbol: str) -> str:
+    return f"HISTDATA_{symbol}_M1_"
+
 
 Transport = Callable[[str, str, dict[str, str], dict[str, str] | None], tuple[int, bytes]]
 """(method, url, headers, form or None) -> (HTTP status, body)."""
@@ -127,8 +143,9 @@ class Period:
         raise ValueError(f"not a HistData period: {tag!r}")
 
 
-def page_url(period: Period) -> str:
-    return f"{PAGE_BASE}/{period.year}" + ("" if period.month is None else f"/{period.month}")
+def page_url(period: Period, symbol: str = "XAUUSD") -> str:
+    base = f"{PAGE_ROOT}/{_checked(symbol).lower()}"
+    return f"{base}/{period.year}" + ("" if period.month is None else f"/{period.month}")
 
 
 class _TokenParser(HTMLParser):
@@ -150,13 +167,14 @@ def _token(page: bytes) -> str:
     return parser.token
 
 
-def _zip_path(cache_dir: Path, period: Period) -> Path:
-    return cache_dir / "XAUUSD" / f"{PREFIX}{period.tag}.zip"
+def _zip_path(cache_dir: Path, period: Period, symbol: str = "XAUUSD") -> Path:
+    return cache_dir / symbol / f"{_prefix(symbol)}{period.tag}.zip"
 
 
-def _member(z: zipfile.ZipFile, period: Period, max_bytes: int) -> zipfile.ZipInfo:
+def _member(z: zipfile.ZipFile, period: Period, max_bytes: int, symbol: str = "XAUUSD"
+            ) -> zipfile.ZipInfo:  # fmt: skip
     """The one expected CSV member, by exact name (no other CSV, no path in the name)."""
-    name = f"DAT_ASCII_XAUUSD_M1_{period.tag}.csv"
+    name = f"DAT_ASCII_{symbol}_M1_{period.tag}.csv"
     csvs = [i for i in z.infolist() if i.filename.lower().endswith(".csv")]
     if len(csvs) != 1 or csvs[0].filename != name:
         raise ValueError(f"expected exactly one member {name}, found "
@@ -186,9 +204,13 @@ class _Capped(io.RawIOBase):
         return n
 
 
-def read_csv_member(zipped: bytes, period: Period, *, max_bytes: int = MAX_CSV) -> bytes:
+def read_csv_member(zipped: bytes, period: Period, *, max_bytes: int = MAX_CSV,
+                    symbol: str = "XAUUSD") -> bytes:  # fmt: skip
     """The bytes of the one expected CSV member, read in memory (never extracted)."""
-    with zipfile.ZipFile(io.BytesIO(zipped)) as z, z.open(_member(z, period, max_bytes)) as f:
+    with (
+        zipfile.ZipFile(io.BytesIO(zipped)) as z,
+        z.open(_member(z, period, max_bytes, symbol)) as f,
+    ):
         data = f.read(max_bytes + 1)
     if len(data) > max_bytes:
         raise ValueError(f"{period.tag}: the CSV member is over the {max_bytes}-byte cap")
@@ -213,7 +235,9 @@ class HistDataFetcher:
         interval: float = MIN_INTERVAL,
         attempts: int = 3,
         backoff: float = 30.0,
+        symbol: str = "XAUUSD",
     ) -> None:
+        self.symbol = _checked(symbol)
         if interval < MIN_INTERVAL:
             raise ValueError(f"the delay between requests must be at least {MIN_INTERVAL} s")
         self.cache_dir = cache_dir
@@ -222,22 +246,22 @@ class HistDataFetcher:
         self.requests = 0
 
     def path(self, period: Period) -> Path:
-        return _zip_path(self.cache_dir, period)
+        return _zip_path(self.cache_dir, period, self.symbol)
 
     def fetch(self, period: Period) -> bytes:
         path = self.path(period)
         if path.exists():
             return path.read_bytes()
-        referer = page_url(period)
+        referer = page_url(period, self.symbol)
         headers = {"User-Agent": USER_AGENT}
         tk = _token(self._request("GET", referer, headers, None))
         form = {"tk": tk, "date": str(period.year), "datemonth": period.tag,
-                "platform": "ASCII", "timeframe": "M1", "fxpair": "XAUUSD"}  # fmt: skip
+                "platform": "ASCII", "timeframe": "M1", "fxpair": self.symbol}  # fmt: skip
         body = self._request("POST", GET_URL, {**headers, "Referer": referer}, form)
         if len(body) > MAX_ZIP:
             raise FetchFailed(f"{period.tag}: the zip is over the {MAX_ZIP}-byte cap")
         try:
-            read_csv_member(body, period)  # a zip holding the expected member, or refused
+            read_csv_member(body, period, symbol=self.symbol)  # the expected member, or refused
         except (zipfile.BadZipFile, ValueError) as exc:
             raise FetchFailed(f"{period.tag}: the answer is not the expected zip ({exc})") from exc
         write_atomic(path, body)
@@ -262,14 +286,16 @@ class HistDataFetcher:
 class HistDataM1Source:
     """M1 bars from the cached zips, in time order; reads no network."""
 
-    def __init__(self, cache_dir: Path) -> None:
+    def __init__(self, cache_dir: Path, symbol: str = "XAUUSD") -> None:
         self._cache = cache_dir
+        self.symbol = _checked(symbol)
 
     def periods(self) -> list[Period]:
         """The cached periods in time order. A year file supersedes month files of the same
         year (they overlap: the months were fetched while the year was current)."""
-        found = [Period.from_tag(p.stem.removeprefix(PREFIX))
-                 for p in (self._cache / "XAUUSD").glob(f"{PREFIX}*.zip")]  # fmt: skip
+        prefix = _prefix(self.symbol)
+        found = [Period.from_tag(p.stem.removeprefix(prefix))
+                 for p in (self._cache / self.symbol).glob(f"{prefix}*.zip")]  # fmt: skip
         years = {p.year for p in found if p.month is None}
         return sorted((p for p in found if p.month is None or p.year not in years),
                       key=lambda p: (p.year, p.month or 0))  # fmt: skip
@@ -281,8 +307,8 @@ class HistDataM1Source:
                 continue
             # Streamed from the zip, never extracted and never held whole in memory.
             with (
-                zipfile.ZipFile(_zip_path(self._cache, period)) as z,
-                z.open(_member(z, period, MAX_CSV)) as raw,
+                zipfile.ZipFile(_zip_path(self._cache, period, self.symbol)) as z,
+                z.open(_member(z, period, MAX_CSV, self.symbol)) as raw,
             ):
                 text = io.TextIOWrapper(io.BufferedReader(_Capped(raw, MAX_CSV)),
                                         encoding="ascii", newline="")  # fmt: skip
