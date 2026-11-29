@@ -91,6 +91,10 @@ def _test_folds(rows: list[dict[str, Any]]) -> list[int]:
 class Scoring:
     scored: list[Scored]
     refused: dict[int, str]
+    skipped: dict[int, str]
+    """Model folds with no scored window, with the reason: no next consecutive fold, no
+    labelled row in the next window, or no labelled train row. Recorded, never silent: a
+    protocol counts them as windows not covered."""
     """Folds whose training was refused (`trainer.train` raised a ValueError that is not a
     leak), with the reason. Their window is scored with the train-split class prior: no
     skill and no trade, never dropped."""
@@ -105,11 +109,14 @@ def score(
     with the prior so a refused fold can only lower the result."""
     out: list[Scored] = []
     refused: dict[int, str] = {}
+    skipped: dict[int, str] = {}
     for k, nxt in itertools.pairwise(_test_folds(rows)):
         if nxt != k + 1:
-            continue  # a missing fold: never score a model two windows ahead
+            skipped[k] = f"the next fold is {nxt}, not {k + 1}"  # never score two windows ahead
+            continue
         ex = examples(rows, config, "validation", fold=nxt)
         if not len(ex):
+            skipped[k] = f"no labelled row in fold {nxt}'s test window"
             continue
         try:
             model = train(rows, config, fold=k, dataset_ref=dataset_ref, code_commit=code_commit)
@@ -117,7 +124,8 @@ def score(
             refused[k] = str(exc)
             train_y = examples(rows, config, "train", fold=k).y
             if not len(train_y):
-                raise ValueError(f"fold {k} has no labelled train rows: no prior") from exc
+                skipped[k] = f"no labelled train row ({exc})"
+                continue
             prior = class_prior(train_y)
             probs = np.tile(prior, (len(ex), 1))
         else:
@@ -128,7 +136,7 @@ def score(
             out.append(Scored(k, float(ex.start[i]), float(ex.end[i]), float(ex.window_end[i]),
                               row, (p0, p1, p2), int(ex.y[i]), float(ex.distance[i]),
                               float(ex.move[i]), k in refused))  # fmt: skip
-    return Scoring(out, refused)
+    return Scoring(out, refused, skipped)
 
 
 def ev_trades(scored: list[Scored], *, cost: float) -> list[Trade]:

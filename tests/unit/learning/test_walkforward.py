@@ -160,3 +160,15 @@ def test_a_leak_is_not_a_refused_fold(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(wf, "train", leaky)
     with pytest.raises(ValueError, match="bad row"):
         score(_rows(), CFG, dataset_ref="synthetic@wf", code_commit="test")
+
+
+def test_a_window_with_nothing_to_score_is_recorded_as_skipped() -> None:
+    """Fold 2's test window loses every label: model 1 has nothing to score. That is
+    recorded, so a protocol can count it as a window not covered."""
+    rows = _rows()
+    for r in rows:
+        if r["folds"]["test"] == [2]:
+            r["barrier_labels"]["H1x1"] = None
+    result = score(rows, CFG, dataset_ref="synthetic@wf", code_commit="test")
+    assert set(result.skipped) == {1} and "no labelled row" in result.skipped[1]
+    assert {s.model_fold for s in result.scored} == {0}

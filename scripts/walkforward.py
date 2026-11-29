@@ -152,6 +152,7 @@ def run_evaluate(args: argparse.Namespace) -> None:
                       seed=args.seed, floor_resamples=args.floor_resamples)  # fmt: skip
     result["config"] = config.as_json
     result["refused_folds"] = {str(k): v for k, v in scoring.refused.items()}
+    result["skipped_folds"] = {str(k): v for k, v in scoring.skipped.items()}
     result["rows_sha256"] = hashlib.sha256(data).hexdigest()
     result["dataset_ref"], result["commit"] = args.dataset_ref, args.commit
     result["run"] = {
