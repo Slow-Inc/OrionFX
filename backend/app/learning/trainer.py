@@ -81,6 +81,12 @@ class LeakSuspected(ValueError):
     """A feature that should not be there, or that predicts the label too well."""
 
 
+class TrainingRefused(ValueError):
+    """A fold whose data cannot support a fit or a calibration claim: no labelled rows,
+    too few rows for the purged early-stopping slice, or a temperature fit at its edge.
+    A statistical outcome of that fold, not a bug (`walkforward.score` records it)."""
+
+
 class LightGBMConfig(ContractModel):
     """One training configuration. Defaults are the research note's pre-registration
     candidates for real data; the tracer passes a tiny one."""
@@ -141,12 +147,20 @@ class Examples:
     """as_of, epoch seconds."""
     end: NDArray[np.float64]
     """The label's available_at, epoch seconds."""
+    distance: NDArray[np.float64]
+    """The barrier distance d (NaN when the row does not carry it)."""
+    move: NDArray[np.float64]
+    """The bid move to the exit: +d, -d or the FLAT drift (NaN when not carried)."""
+    window_end: NDArray[np.float64]
+    """The label's `ends_at` (the N-th slot's close), epoch seconds; its `available_at`
+    when the row does not carry it."""
 
     def __len__(self) -> int:
         return len(self.y)
 
     def take(self, mask: NDArray[np.bool_]) -> "Examples":
-        return Examples(self.x[mask], self.y[mask], self.start[mask], self.end[mask])
+        return Examples(self.x[mask], self.y[mask], self.start[mask], self.end[mask],
+                        self.distance[mask], self.move[mask], self.window_end[mask])  # fmt: skip
 
 
 def _epoch(iso: str) -> float:
@@ -170,7 +184,7 @@ def examples(
 ) -> Examples:
     """The rows of `part` (see `_in_part`) with every feature and a barrier label; refuses
     rows of another feature schema or label version."""
-    xs, ys, starts, ends = [], [], [], []
+    xs, ys, starts, ends, dists, moves, windows = [], [], [], [], [], [], []
     for r in rows:
         if not _in_part(r, part, fold):
             continue
@@ -187,10 +201,15 @@ def examples(
         ys.append(adapter.CLASSES.index(label["outcome"]))
         starts.append(_epoch(r["as_of"]))
         ends.append(_epoch(label["available_at"]))
+        windows.append(_epoch(label.get("ends_at") or label["available_at"]))
+        dists.append(float(label.get("distance") or "nan"))
+        moves.append(float(label.get("move") or "nan"))
     order = np.argsort(np.asarray(starts), kind="stable")
     return Examples(np.asarray(xs, dtype=np.float64).reshape(len(ys), len(config.features))[order],
                     np.asarray(ys, dtype=np.int64)[order], np.asarray(starts)[order],
-                    np.asarray(ends)[order])  # fmt: skip
+                    np.asarray(ends)[order], np.asarray(dists, dtype=np.float64)[order],
+                    np.asarray(moves, dtype=np.float64)[order],
+                    np.asarray(windows, dtype=np.float64)[order])  # fmt: skip
 
 
 def uniqueness(start: NDArray[np.float64], end: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -233,7 +252,7 @@ def _inner_split(train: Examples, fraction: float) -> tuple[Examples, Examples]:
     fit = train.take((train.start < cut) & (train.end <= cut))
     stop = train.take(train.start >= cut)
     if not len(fit) or not len(stop):
-        raise ValueError("too few train rows for a purged early-stopping slice")
+        raise TrainingRefused("too few train rows for a purged early-stopping slice")
     return fit, stop
 
 
@@ -254,7 +273,7 @@ def _fit_temperature(seed_probs: NDArray[np.float64], y: NDArray[np.int64],
         lo, hi = (lo, b) if loss(a) < loss(b) else (a, hi)
     beta = (lo + hi) / 2
     if min(abs(beta - e) for e in edges) < 1e-3:
-        raise ValueError(f"the temperature fit hit its search edge (T = {1 / beta:.3g}):"
+        raise TrainingRefused(f"the temperature fit hit its search edge (T = {1 / beta:.3g}):"
                          " the model does not calibrate on the validation split")  # fmt: skip
     return 1 / beta
 
@@ -312,7 +331,7 @@ def train(
     tr = examples(rows, config, "train", fold=fold)
     cal = examples(rows, config, "validation", fold=fold)
     if not len(tr) or not len(cal):
-        raise ValueError("training needs labelled train and validation rows")
+        raise TrainingRefused("training needs labelled train and validation rows")
     _check_leaks(tr, config)
     fit, stop = _inner_split(tr, config.inner_validation_fraction)
     w_fit, w_stop = uniqueness(fit.start, fit.end), uniqueness(stop.start, stop.end)
