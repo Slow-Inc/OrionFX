@@ -35,6 +35,10 @@ PINNED = (
     "backend/app/learning/trainer.py",
     "backend/app/learning/export.py",
     "backend/app/learning/labels.py",
+    "backend/app/learning/evaluation.py",
+    "backend/app/prediction/adapters/lightgbm_native.py",
+    "backend/app/prediction/transforms.py",
+    "backend/app/core/bet.py",
     "backend/app/validation/claimstats.py",
     "scripts/walkforward.py",
 )
@@ -52,7 +56,7 @@ def t(text: str) -> datetime:
 PROTOCOL = Protocol(
     version="m04-protocol-v2",
     certified_by="agent on the owner's instruction of 2026-11-29; ADR 0002 pending the owner's merge of #184",
-    certified_at=t("2026-11-29T11:00:00"),
+    certified_at=t("2026-11-29T12:00:00"),
     data_source="histdata-xauusd-eudst (HistData XAUUSD M1, spot bid; New York clock to 2018, EST with EU DST dates from 2019, #193), dataset hd-xau-v5, imported up to the seal 2023-11-28; counted export sha256:e8cc4ed499935acc59bf1bb7507ba857a32c9346c858a8ed66e6c74d15c96442 (xau-m15-h1x12-k550 v1, main 1fa47f3)",
     budget=8,
     debug_window=ProtocolWindow(start=t("2009-01-01"), end=t("2010-01-01")),
@@ -81,7 +85,7 @@ PROTOCOL = Protocol(
         v("rules", "research plus advisor review; a target is never lowered after results; any change is a new version with a reason; a version after a failure is judged only on data unread under it; no promotion, Live or real money", "ADR 0002 Decision 3, copied into this version"),
     ],
     gates=[
-        v("G1", "(a) pooled 3-class Brier skill LB > 0; >= k_F covered scored windows positive (sign test p < 0.05; 20 -> 15, 19 -> 14); no window below -0.03. (b) direction skill on UP/DOWN rows, p_up/(p_up+p_down) vs the train prior UP share, pooled LB > 0", "thinned n_eff measured on hd-xau-v5 with B0 features: median 226 per window, 4346 pooled; a FLAT-only model passes (a) without (b); 2026-11-29-m04-protocol-v2-calc.py"),
+        v("G1", "(a) pooled 3-class Brier skill LB > 0; >= k_F covered scored windows positive (sign test p < 0.05; 20 -> 15, 19 -> 14); no covered window below -0.03. (b) direction skill on UP/DOWN rows, p_up/(p_up+p_down) vs the train prior UP share, pooled LB > 0", "thinned n_eff measured on hd-xau-v5 with B0 features: median 226 per window, 4346 pooled; a FLAT-only model passes (a) without (b); 2026-11-29-m04-protocol-v2-calc.py"),
         v("G2", "class-wise ECE_sweep on the thinned sample: pooled <= floor q50 + 0.02; each covered window <= its floor q50 + 0.04; net edge per trade (side*move - cost)/d LB > 0 with >= 300 trades", "v1 materiality kept; floors at the real n_eff"),
         v("G3", "system net expectancy per trade LB > 0 at stressed cost, real exits", "economic gate; needs k-versioned model support in the system tier"),
         v("G4", "deflated Sharpe >= 0.95 on daily P&L, N = counted configs run", "carries the selection correction, G5 being a diagnostic"),

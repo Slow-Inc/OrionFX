@@ -17,9 +17,10 @@ from statistics import NormalDist
 
 import numpy as np
 
-PRIOR = np.array([0.255, 0.255, 0.49])
-"""UP, DOWN, FLAT at the v2 pick (H1x12, k = 5.5) on 2022-23: 25.3% / 25.5% / 49.3% on
-hd-xau-v5 (25.3% / 25.7% / 49.1% on v3)."""
+PRIOR = np.array([0.253, 0.255, 0.493]) / 1.001
+"""UP, DOWN, FLAT at the v2 pick (H1x12, k = 5.5) on 2022-23 on hd-xau-v5:
+25.3% / 25.5% / 49.3% (`m04-v2-viability-v5/pick-h1x12.md`), normalised because the
+rounded shares sum to 100.1%."""
 LABELLED = 0.918
 """Share of decision points with a label over 2009-2023 on hd-xau-v5 (no-label 8.2%)."""
 N_EFF_WINDOW = 226
@@ -132,8 +133,8 @@ def main() -> None:
     for hit in (0.54, 0.56, 0.58):
         print(f"direction leg at {n_dir} rows, conditional hit {hit:.2f}: power"
               f" {direction_power(rng, n_dir, hit):.2f}")  # fmt: skip
-    print(f"break-even conditional hit on traded rows at cost/d 0.095, FLAT 49%:"
-          f" {break_even_hit(0.095, 0.49):.3f}")  # fmt: skip
+    print(f"break-even conditional hit on traded rows at cost/d 0.095, FLAT 49.3%:"
+          f" {break_even_hit(0.095, 0.493):.3f}")  # fmt: skip
     print(f"independent labels per 3-year rolling train: about {3 * 252 * 2 * LABELLED:.0f}")
     for hit in (0.56, 0.59):
         print(f"G1a sign test ({K_F} of {WINDOWS}) for a direction-only model at hit {hit:.2f}:"
