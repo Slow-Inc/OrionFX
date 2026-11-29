@@ -3,10 +3,12 @@ calculation its document quotes still prints those numbers. A drift in a pinned 
 `build.py` literal or a calc formula fails CI instead of leaving a stale record."""
 
 import contextlib
+import hashlib
 import io
 import json
 import runpy
 from pathlib import Path
+from statistics import median
 
 from app.validation.protocol import canonical_json
 
@@ -31,6 +33,20 @@ def test_the_calc_uses_the_committed_n_eff_measurement() -> None:
     ns = runpy.run_path(str(CALC), run_name="protocol_v2_calc")
     assert ns["N_EFF_WINDOW"] == int(b0["median"]) and ns["N_EFF_POOLED"] == b0["pooled"]
     assert b0["pooled"] == sum(b0["n_eff"].values()) and b0["thin"] == ["19"]
+    for arm in measured["arms"].values():
+        assert arm["median"] == median(arm["n_eff"].values())
+        assert arm["scored_rows"] == sum(arm["scored"].values())
+
+
+def test_the_pinned_viability_sums_match_their_files() -> None:
+    """The record pins `SHA256SUMS`; this checks each listed file against it, so an edited
+    `pick-*.md` or `full-*.md` cannot hide behind an unchanged list."""
+    folder = RESEARCH / "m04-v2-viability-v5"
+    lines = (folder / "SHA256SUMS").read_text("utf-8").splitlines()
+    assert len(lines) == 10
+    for line in lines:
+        digest, name = line.split("  ")
+        assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == digest, name
 
 
 def test_the_calc_prints_the_values_the_protocol_quotes() -> None:
