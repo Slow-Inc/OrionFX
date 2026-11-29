@@ -58,7 +58,7 @@ def _rows(seed: int = 7) -> list[dict[str, Any]]:
 @pytest.fixture(scope="module")
 def scored() -> list[Scored]:
     result = score(_rows(), CFG, dataset_ref="synthetic@wf", code_commit="test")
-    assert result.refused == {}
+    assert result.refused == {} and result.skipped == {2: "no next fold"}  # the last model
     return result.scored
 
 
@@ -170,7 +170,7 @@ def test_a_window_with_nothing_to_score_is_recorded_as_skipped() -> None:
         if r["folds"]["test"] == [2]:
             r["barrier_labels"]["H1x1"] = None
     result = score(rows, CFG, dataset_ref="synthetic@wf", code_commit="test")
-    assert set(result.skipped) == {1} and "no labelled row" in result.skipped[1]
+    assert set(result.skipped) == {1, 2} and "no labelled row" in result.skipped[1]
     assert {s.model_fold for s in result.scored} == {0}
 
 
@@ -202,4 +202,4 @@ def test_a_gap_in_the_folds_is_skipped() -> None:
     for r in rows:
         r["folds"]["train"] = [k for k in r["folds"]["train"] if k != 1]
     result = score(rows, CFG, dataset_ref="synthetic@wf", code_commit="test")
-    assert result.skipped.get(0) == "the next fold is 2, not 1"
+    assert result.skipped == {0: "fold 1 is missing", 2: "no next fold"}

@@ -27,7 +27,6 @@ A proxy only: the real exits are replayed by the system backtest (#131).
 Development data only: holdout rows are in no fold, so nothing here reads them.
 """
 
-import itertools
 import statistics
 from collections import defaultdict
 from dataclasses import asdict, dataclass
@@ -110,9 +109,11 @@ def score(
     out: list[Scored] = []
     refused: dict[int, str] = {}
     skipped: dict[int, str] = {}
-    for k, nxt in itertools.pairwise(_test_folds(rows)):
-        if nxt != k + 1:
-            skipped[k] = f"the next fold is {nxt}, not {k + 1}"  # never score two windows ahead
+    folds = _test_folds(rows)
+    for k in folds:
+        nxt = k + 1
+        if nxt not in folds:  # never score a model two windows ahead
+            skipped[k] = "no next fold" if k == folds[-1] else f"fold {nxt} is missing"
             continue
         ex = examples(rows, config, "validation", fold=nxt)
         if not len(ex):
