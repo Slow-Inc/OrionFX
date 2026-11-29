@@ -6,6 +6,18 @@
 
 ---
 
+## M04 protocol v2 hashed and run: "no edge" (2026-11-29, AFK; tdd + verify ran; scrutinize ran via independent subagents before #199's last pushes and before #200; local simplify/code-review not run, OpenCode reviewed each head; security-review n-a)
+
+**Shipped:**
+- #199 (protocol v2, hash `f5e211db…`);
+- #200 (results: B0, A/A and #2 under the hash; the early stop fired, "no edge");
+- the positive control and the debug runs logged on #132;
+- follow-up #201.
+
+**Not shipped:** any usable model. v3 is waiting on the owner's decision on v1 §8.4.
+
+**Evidence:** #132 comments 7257253106 and 7257835524; `docs/research/m04-v2-runs/verdicts.json`.
+
 ## M04 protocol v2 groundwork: thin rule, G1a refusal detail, v5 viability, counted export (2026-11-29, AFK; tdd + verify ran; local simplify/code-review/scrutinize not run, OpenCode reviewed each head; security-review n-a)
 
 **Shipped:**

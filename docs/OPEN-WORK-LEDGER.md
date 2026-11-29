@@ -17,7 +17,9 @@ decision) · ⛔ blocked (needs an external resource) · 🔴 **UNTRACKED** (MD-
 | Item | Status | Gate | Next action |
 |---|---|---|---|
 | T4 bootstrap: hooks, guards, CI `guards` job, memory, records, governance docs | ✅ | — | #1, merged via PR #2 |
-| M04 protocol v2 (#132, PR #199): pre-registered, targets set by the agent and not reviewed by the owner | ⏸️ parked | owner allows one more review round on #199; owner certification via #184 | push `862f463`, 0/0, merge, hash, register, run B0 + A/A (handoff §10) |
+| M04 protocol v2 (#132): hashed `f5e211db…`, ran B0 + A/A + #2, **"no edge"** by the early stop (#200) | ✅ closed | — | results in `docs/research/2026-11-29-m04-protocol-v2-results.md` |
+| M04 v3 (#132): may it retrain on 2010–2023 after v2 fitted models (v1 §8.4)? | ⏸️ owner decision | owner | v3 proposal only until then (handoff §11) |
+| #201 v2 results follow-ups | 🟡 open | — | causal hour baseline, verdict test, run-log tool tests |
 | `docs/agents/issue-tracker.md` + `docs/agents/triage-labels.md` + labels | ✅ | — | Done 2026-11-27 via `/setup-matt-pocock-skills` + T4 delta |
 | CI `lint`/`typecheck`/`test` (backend) + local `verify` | ✅ | — | #5 |
 | CI `frontend` job (Bun 1.4.5: lint/typecheck/test/build) | ✅ | — | #79 / PR #80. Local `.claude/t4.json` `verify` still covers only the backend |
