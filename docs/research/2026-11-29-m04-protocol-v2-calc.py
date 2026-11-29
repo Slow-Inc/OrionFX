@@ -76,8 +76,8 @@ def direction_power(rng: np.random.Generator, n: int, hit: float, trials: int = 
 
 
 def break_even_hit(cost_d: float, flat: float) -> float:
-    """The conditional hit rate on traded rows at which side*move - cost breaks even in
-    units of d, with a FLAT share `flat` taken at zero drift."""
+    """The conditional hit rate on resolved (UP/DOWN) traded rows at which side*move - cost
+    breaks even in units of d, with a FLAT share `flat` taken at zero drift."""
     return (1 - flat + cost_d) / 2 / (1 - flat)
 
 
@@ -134,7 +134,7 @@ def main() -> None:
     for hit in (0.54, 0.56, 0.58):
         print(f"direction leg at {n_dir} rows, conditional hit {hit:.2f}: power"
               f" {direction_power(rng, n_dir, hit):.2f}")  # fmt: skip
-    print(f"break-even conditional hit on traded rows at cost/d 0.095, FLAT 49.3%:"
+    print(f"break-even conditional hit on resolved traded rows at cost/d 0.095, FLAT 49.3%:"
           f" {break_even_hit(0.095, 0.493):.3f}")  # fmt: skip
     print(f"independent labels per 3-year rolling train: about {3 * 252 * 2 * LABELLED:.0f}")
     for hit in (0.56, 0.59):

@@ -62,7 +62,7 @@ def t(text: str) -> datetime:
 PROTOCOL = Protocol(
     version="m04-protocol-v2",
     certified_by="agent on the owner's instruction of 2026-11-29; pre-registered, not reviewed by the owner; owner certification pending (ADR 0002, #184)",
-    certified_at=t("2026-11-29T13:30:00"),
+    certified_at=t("2026-11-29T14:30:00"),
     data_source="histdata-xauusd-eudst (HistData XAUUSD M1, spot bid; New York clock to 2018, EST with EU DST dates from 2019, #193), dataset hd-xau-v5, imported up to the seal 2023-11-28; counted export sha256:e8cc4ed499935acc59bf1bb7507ba857a32c9346c858a8ed66e6c74d15c96442 (xau-m15-h1x12-k550 v1, main 1fa47f3)",
     budget=8,
     debug_window=ProtocolWindow(start=t("2009-01-01"), end=t("2010-01-01")),
