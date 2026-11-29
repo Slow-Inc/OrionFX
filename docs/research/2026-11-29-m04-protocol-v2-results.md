@@ -8,6 +8,11 @@
   - **Run settings:** `--resamples 10000 --floor-resamples 1000`, seed 132, LightGBM 4.7.0.
   - **Checks:** every result's `rows_sha256` and run settings were checked before it was recorded.
 - **Parent:** #132, PRD #120.
+- **Errata:**
+  - 2026-11-29 (#202): the wording is corrected, and a causal hour baseline is added.
+  - 2026-11-29 (#203): the Thai mirror's early-stop condition reads "lower bound not above 0", as the English does.
+
+  No number or verdict changed.
 
 ## Result
 
