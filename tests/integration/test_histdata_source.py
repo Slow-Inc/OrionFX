@@ -50,7 +50,7 @@ PAGE = '<form id="file_down"><input type="hidden" name="tk" id="tk" value="{tk}"
 
 
 def _csv(rows: Sequence[tuple[datetime, float]]) -> bytes:
-    """HistData's format: `YYYYMMDD HHMMSS;open;high;low;close;volume`, New York wall time."""
+    """HistData's format: `YYYYMMDD HHMMSS;open;high;low;close;volume`, on the file clock."""
     return "".join(
         f"{t:%Y%m%d %H%M%S};{p:.3f};{p + 0.3:.3f};{p - 0.2:.3f};{p + 0.1:.3f};0\r\n"
         for t, p in rows
@@ -229,7 +229,9 @@ def _day_rows(day: date, break_est: tuple[int, int]) -> list[tuple[datetime, flo
     ("day", "break_est", "fits"),
     [(date(2022, 1, 5), (17, 18), True),  # winter: 17:00 EST = 22:00 UTC
      (date(2022, 7, 6), (17, 18), True),  # summer: 17:00 EDT = 21:00 UTC
-     (date(2022, 7, 6), (16, 17), False)],  # a fixed-EST file would show 16-17: wrong slot
+     (date(2022, 7, 6), (16, 17), False),  # a fixed-EST file would show 16-17: wrong slot
+     (date(2020, 3, 10), (16, 17), True),  # #193: US on DST, EU not; the file is still EST
+     (date(2020, 10, 27), (16, 17), True)],  # #193: EU off DST, US not
 )  # fmt: skip
 def test_after_conversion_the_daily_break_lands_in_the_broker_schedules_utc_slot(
     conn: sqlite3.Connection, tmp_path: Path, day: date, break_est: tuple[int, int], fits: bool
@@ -296,7 +298,7 @@ def test_an_ambiguous_or_missing_local_time_refuses_the_file(tmp_path: Path, sta
 )  # fmt: skip
 def test_regression_193_from_2019_the_clock_changes_on_the_eu_dates(
         tmp_path: Path, local: datetime, utc: datetime) -> None:  # fmt: skip
-    """The hd-xau-v4 export (2026-11-29): in every 2019-2022 week where the US and EU
+    """The hd-xau-v4 export (2026-11-29): in every 2019-2023 week where the US and EU
     clocks disagree, the data's daily break landed at 20:00 UTC, an hour before the
     schedule's 17:00 New York, while 2010-2018 matched the schedule. HistData's clock is
     EST with daylight saving on the EU dates from 2019 (both rules give UTC-5 over the

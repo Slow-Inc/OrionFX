@@ -24,7 +24,7 @@ is EST with daylight saving on the EU dates (below). HistData's FAQ says
 HistData closes against Dukascopy's UTC closes (2026-11-28) matched at +4 h on 2021-07-14
 (median |diff| 0.0 over 1,140 minutes; +5 h gave 1.24) and at +5 h on 2021-01-13 (+4 h
 gave 1.49), and a fixed-EST import put the daily break at 22:00-23:00 UTC all year. **From
-2019 the clock changes on the EU dates** instead (#193): in every 2019-2022 week where the
+2019 the clock changes on the EU dates** instead (#193): in every 2019-2023 week where the
 US and EU clocks disagree, the New York reading put the data's daily break at 20:00 UTC, an
 hour before the schedule's, while 2010-2018 matched it (the cross-check dates above fall
 outside those weeks, so they agree with both rules). So from 2019 the clock is EST with
