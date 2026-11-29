@@ -76,6 +76,7 @@ PROTOCOL = Protocol(
         v("run_log", "data/runlog/m04.db (gitignored, shared by every version) under this hash; every counted result JSON committed under docs/research/m04-v2-runs/; a debug-window smoke run first (120-day train, 45-day test)", "v2 section 5"),
         v("holdout_opening", "only after G1, G2 pass and daily_pnl_mean.lower > 0 with >= 300 trades in walk-forward, G3/G4/G6 pass on the system tier (needs k-versioned model support), the power check passes, and an advisor review", "v2 section 6"),
         v("v1_retrain_rule", "amended: v2 trains on 2010-2023 development data; v1 fitted no model and opened nothing, so rule 4 applies to the unread holdout", "v2 section 1"),
+        v("code_base", "main 02abd84 (after #198); no backend or script change to this record; counted export built from main 1fa47f3, with export, labels, market-data import and scripts unchanged since", "v2 section 5; the merge commit of this record is posted on #132 with the hash"),
         v("documents", DOCS, "sha256 of the prose, configs and code this record relies on"),
         v("rules", "research plus advisor review; a target is never lowered after results; any change is a new version with a reason; a version after a failure is judged only on data unread under it; no promotion, Live or real money", "ADR 0002 Decision 3, copied into this version"),
     ],
