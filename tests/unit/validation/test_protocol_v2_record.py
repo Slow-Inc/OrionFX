@@ -10,6 +10,8 @@ import runpy
 from pathlib import Path
 from statistics import median
 
+from app.learning.trainer import LightGBMConfig
+from app.prediction.adapters import lightgbm_native
 from app.validation.protocol import canonical_json
 
 RESEARCH = Path(__file__).parents[3] / "docs" / "research"
@@ -71,9 +73,13 @@ def test_the_aa_twin_is_b0_with_seeds_six_to_ten() -> None:
     b0 = json.loads((folder / "b0.json").read_text("utf-8"))
     aa = json.loads((folder / "aa.json").read_text("utf-8"))
     assert aa["seeds"] == [6, 7, 8, 9, 10] and b0["seeds"] == [1, 2, 3, 4, 5]
-    assert {k: v for k, v in aa.items() if k != "seeds"} == {
-        k: v for k, v in b0.items() if k != "seeds"
-    }
+    seedless = []
+    for raw in (b0, aa):
+        spec = LightGBMConfig.model_validate(raw).as_json
+        seedless.append(
+            lightgbm_native.config_hash({k: v for k, v in spec.items() if k != "seeds"})
+        )
+    assert seedless[0] == seedless[1]  # the run log's config_hash: the twin is B0's config
 
 
 def test_the_pbo_simulation_prints_the_rates_the_protocol_quotes() -> None:
