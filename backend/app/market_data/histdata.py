@@ -17,8 +17,9 @@ real fetch confirms it**):
 - The zip holds `DAT_ASCII_XAUUSD_M1_<period>.csv` (and a `.txt` gap report).
 
 Format of the CSV: `YYYYMMDD HHMMSS;open;high;low;close;volume`, semicolon-separated,
-**bid** prices, one row per minute with a tick. The time is **New York local time with
-daylight saving** (America/New_York: UTC-5 in winter, UTC-4 in summer). HistData's FAQ says
+**bid** prices, one row per minute with a tick. To 2018 the time is **New York local time
+with daylight saving** (America/New_York: UTC-5 in winter, UTC-4 in summer); from 2019 it
+is EST with daylight saving on the EU dates (below). HistData's FAQ says
 "EST WITHOUT Day Light Savings", but the data says otherwise: a Colab cross-check of
 HistData closes against Dukascopy's UTC closes (2026-11-28) matched at +4 h on 2021-07-14
 (median |diff| 0.0 over 1,140 minutes; +5 h gave 1.24) and at +5 h on 2021-01-13 (+4 h
@@ -84,7 +85,9 @@ NEW_YORK = ZoneInfo("America/New_York")
 """HistData's clock to 2018: New York local time, DST included (see the module docstring)."""
 EU_DATES_FROM = datetime(2019, 1, 1)
 """From this HistData wall time on, the clock is EST with daylight saving on the EU dates
-(#193). Both rules give UTC-5 from November 2018 to March 2019, so the cutover is exact."""
+(#193). Both rules give UTC-5 from November 2018 to March 2019, so the cutover is exact.
+Observed on 2019-2023 (the hd-xau-v4 export); later years, sealed from research, are
+assumed to keep the same rule."""
 EU_CLOCK = ZoneInfo("Europe/London")
 """Only its summer-time state is read: every EU zone changes at the same instant, 01:00 UTC."""
 TOKEN = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -107,7 +110,7 @@ class Period:
         return f"{self.year}" if self.month is None else f"{self.year}{self.month:02d}"
 
     def utc_span(self) -> tuple[datetime, datetime]:
-        """[start, end) of the period's bars in UTC (file time is New York local)."""
+        """[start, end) of the period's bars in UTC (file time, converted by `_utc`)."""
         if self.month is None:
             a, b = datetime(self.year, 1, 1), datetime(self.year + 1, 1, 1)
         else:

@@ -1,7 +1,8 @@
 """HistData XAUUSD M1 ASCII (#128; owner decision 2026-11-28: the bulk M1 corpus). The
 fetcher reads a page for its hidden `tk` token, then POSTs the form for a zip; the source
 reads the one expected CSV member straight from the cached zip. Times are New York local
-time WITH daylight saving (America/New_York), whatever HistData's FAQ says: a Colab
+time WITH daylight saving (America/New_York) to 2018 and EST with DST on the EU dates
+from 2019 (#193), whatever HistData's FAQ says: a Colab
 cross-check against Dukascopy (UTC) matched at +4 h in July and +5 h in January. Every
 fixture is hand-made: no network, no real data."""
 
@@ -288,6 +289,7 @@ def test_an_ambiguous_or_missing_local_time_refuses_the_file(tmp_path: Path, sta
     ("local", "utc"),
     [(datetime(2020, 3, 10, 16, 30), datetime(2020, 3, 10, 21, 30)),  # US on DST, EU not
      (datetime(2020, 10, 27, 16, 30), datetime(2020, 10, 27, 21, 30)),  # EU off DST, US not
+     (datetime(2019, 3, 12, 16, 30), datetime(2019, 3, 12, 21, 30)),  # pins the 2019 cutover
      (datetime(2020, 4, 7, 16, 30), datetime(2020, 4, 7, 20, 30)),  # both on DST
      (datetime(2018, 3, 13, 16, 30), datetime(2018, 3, 13, 20, 30)),  # to 2018: US dates
      (datetime(2018, 10, 30, 16, 30), datetime(2018, 10, 30, 20, 30))],
