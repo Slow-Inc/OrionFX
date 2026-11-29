@@ -3,7 +3,7 @@
     uv run python scripts/walkforward.py backfill --db hd.db --version hd-xau-v3 \\
         --start 2009-01-01 --end 2023-11-28
     uv run python scripts/walkforward.py export --db hd.db --version hd-xau-v3 \\
-        --start 2009-01-01 --end 2023-11-28 --horizon-bars 12 --k 5.5 --out ds.jsonl
+        --start 2010-01-01 --end 2023-11-28 --horizon-bars 12 --k 5.5 --out ds.jsonl
     uv run python scripts/walkforward.py evaluate --rows ds.jsonl --config b0.json \\
         --commit <sha> --out b0.result.json
 
