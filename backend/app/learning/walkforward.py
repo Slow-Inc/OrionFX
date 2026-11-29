@@ -38,7 +38,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from app.learning.evaluation import brier, class_prior
-from app.learning.trainer import LeakSuspected, LightGBMConfig, examples, train
+from app.learning.trainer import LightGBMConfig, TrainingRefused, examples, train
 from app.prediction.adapters import lightgbm_native as adapter
 from app.validation.claimstats import (
     Interval,
@@ -68,6 +68,8 @@ class Scored:
     label: int
     distance: float
     move: float
+    refused: bool = False
+    """Its fold's training was refused: scored with the prior, never traded."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,13 +113,12 @@ def score(
             continue
         try:
             model = train(rows, config, fold=k, dataset_ref=dataset_ref, code_commit=code_commit)
-        except LeakSuspected:
-            raise
-        except ValueError as exc:
-            if "rows are" in str(exc):
-                raise  # another label version or feature schema: a bug, not a fold result
+        except TrainingRefused as exc:  # anything else (a leak, a bad row) aborts the config
             refused[k] = str(exc)
-            prior = class_prior(examples(rows, config, "train", fold=k).y)
+            train_y = examples(rows, config, "train", fold=k).y
+            if not len(train_y):
+                raise ValueError(f"fold {k} has no labelled train rows: no prior") from exc
+            prior = class_prior(train_y)
             probs = np.tile(prior, (len(ex), 1))
         else:
             probs, prior = model.predict_proba(ex.x), model.train_prior
@@ -126,7 +127,7 @@ def score(
             row = (float(probs[i, 0]), float(probs[i, 1]), float(probs[i, 2]))
             out.append(Scored(k, float(ex.start[i]), float(ex.end[i]), float(ex.window_end[i]),
                               row, (p0, p1, p2), int(ex.y[i]), float(ex.distance[i]),
-                              float(ex.move[i])))  # fmt: skip
+                              float(ex.move[i]), k in refused))  # fmt: skip
     return Scoring(out, refused)
 
 
@@ -135,7 +136,7 @@ def ev_trades(scored: list[Scored], *, cost: float) -> list[Trade]:
     trades: list[Trade] = []
     free_at = -np.inf
     for s in sorted(scored, key=lambda s: s.as_of):
-        if s.as_of < free_at or not np.isfinite(s.distance) or not np.isfinite(s.move):
+        if s.refused or s.as_of < free_at or not np.isfinite(s.distance) or not np.isfinite(s.move):
             continue
         edge = s.probs[UP] - s.probs[DOWN]
         side = 1 if edge > 0 else -1
@@ -238,23 +239,30 @@ def _ev_proxy(trades: list[Trade], days: NDArray[np.float64], *, cost: float, re
     pnl_by_day: dict[float, float] = defaultdict(float)
     for t in trades:
         pnl_by_day[t.exit // DAY] += t.pnl
-    series = [pnl_by_day.get(float(d), 0.0) for d in days]
-    keys = [datetime.fromtimestamp(float(d) * DAY, tz=UTC).date().isoformat() for d in days]
+    all_days = sorted({float(d) for d in days} | set(pnl_by_day))  # an exit day may hold no row
+    series = [pnl_by_day.get(d, 0.0) for d in all_days]
+    assert abs(sum(series) - sum(t.pnl for t in trades)) < 1e-6, "P&L left the daily series"
+    keys = [datetime.fromtimestamp(d * DAY, tz=UTC).date().isoformat() for d in all_days]
     out: dict[str, Any] = {
         "cost": cost, "trades": len(trades), "days": len(series),
         "days_traded": sum(1 for x in series if x != 0.0),
         "daily_pnl": [[k, x] for k, x in zip(keys, series, strict=True)],
         "daily_pnl_mean": _bound(mean_ci(series, block=BLOCK_DAYS, resamples=resamples,
                                          seed=seed, one_sided=True)),
-        "expectancy": None, "edge_in_d": None, "cost_in_d": None,
+        "expectancy": None, "net_edge_in_d": None, "cost_in_d": None,
         "trades_per_year": _per_year(trades),
         "trade_list": [asdict(t) for t in trades],
     }  # fmt: skip
     if trades:
         out["expectancy"] = statistics.fmean(t.pnl for t in trades)
-        # G2(c): the realised edge in units of d against cost/d, on traded rows
-        out["edge_in_d"] = _bound(bootstrap_ci(
-            [t.side * t.move / t.distance for t in trades], statistics.fmean, block=1,
+        # G2(c): the realised net edge per trade in units of d, (side * move - cost) / d,
+        # bootstrapped by exit-day blocks like the daily P&L (trades are serially correlated)
+        by_day: dict[float, list[float]] = defaultdict(list)
+        for t in trades:
+            by_day[t.exit // DAY].append(t.pnl / t.distance)
+        units = [(sum(v), len(v)) for _, v in sorted(by_day.items())]
+        out["net_edge_in_d"] = _bound(bootstrap_ci(
+            units, lambda u: sum(a for a, _ in u) / sum(n for _, n in u), block=BLOCK_DAYS,
             resamples=resamples, seed=seed, one_sided=True))  # fmt: skip
         out["cost_in_d"] = statistics.fmean(cost / t.distance for t in trades)
     return out

@@ -81,6 +81,12 @@ class LeakSuspected(ValueError):
     """A feature that should not be there, or that predicts the label too well."""
 
 
+class TrainingRefused(ValueError):
+    """A fold whose data cannot support a fit or a calibration claim: no labelled rows,
+    too few rows for the purged early-stopping slice, or a temperature fit at its edge.
+    A statistical outcome of that fold, not a bug (`walkforward.score` records it)."""
+
+
 class LightGBMConfig(ContractModel):
     """One training configuration. Defaults are the research note's pre-registration
     candidates for real data; the tracer passes a tiny one."""
@@ -246,7 +252,7 @@ def _inner_split(train: Examples, fraction: float) -> tuple[Examples, Examples]:
     fit = train.take((train.start < cut) & (train.end <= cut))
     stop = train.take(train.start >= cut)
     if not len(fit) or not len(stop):
-        raise ValueError("too few train rows for a purged early-stopping slice")
+        raise TrainingRefused("too few train rows for a purged early-stopping slice")
     return fit, stop
 
 
@@ -267,7 +273,7 @@ def _fit_temperature(seed_probs: NDArray[np.float64], y: NDArray[np.int64],
         lo, hi = (lo, b) if loss(a) < loss(b) else (a, hi)
     beta = (lo + hi) / 2
     if min(abs(beta - e) for e in edges) < 1e-3:
-        raise ValueError(f"the temperature fit hit its search edge (T = {1 / beta:.3g}):"
+        raise TrainingRefused(f"the temperature fit hit its search edge (T = {1 / beta:.3g}):"
                          " the model does not calibrate on the validation split")  # fmt: skip
     return 1 / beta
 
@@ -325,7 +331,7 @@ def train(
     tr = examples(rows, config, "train", fold=fold)
     cal = examples(rows, config, "validation", fold=fold)
     if not len(tr) or not len(cal):
-        raise ValueError("training needs labelled train and validation rows")
+        raise TrainingRefused("training needs labelled train and validation rows")
     _check_leaks(tr, config)
     fit, stop = _inner_split(tr, config.inner_validation_fraction)
     w_fit, w_stop = uniqueness(fit.start, fit.end), uniqueness(stop.start, stop.end)

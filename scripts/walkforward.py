@@ -5,7 +5,7 @@
     uv run python scripts/walkforward.py export --db hd.db --version hd-xau-v3 \\
         --start 2009-01-01 --end 2023-11-28 --horizon-bars 12 --k 5.5 --out ds.jsonl
     uv run python scripts/walkforward.py evaluate --rows ds.jsonl --config b0.json \\
-        --out b0.json
+        --commit <sha> --out b0.result.json
 
 - `backfill` records one feature snapshot per closed M15 bar (BACKFILL provenance) with
   the techniques the M04 transforms read, on M5/M15/H1 only. It ticks the recorder with a
@@ -31,6 +31,8 @@ from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+
+import lightgbm as lgb
 
 from app.core.bet import STRESSED_COST
 from app.core.enums import Timeframe
@@ -131,10 +133,17 @@ def export(args: argparse.Namespace) -> None:
 
 
 def run_evaluate(args: argparse.Namespace) -> None:
-    if not args.debug and "unpinned" in (args.dataset_ref, args.commit):
-        sys.exit("a counted run pins --dataset-ref and --commit (or pass --debug)")
+    if args.out.resolve() in (args.rows.resolve(), args.config.resolve()):
+        sys.exit("--out would overwrite an input")
+    if not args.debug and args.commit == "unpinned":
+        sys.exit("a counted run pins --commit (or pass --debug)")
     config = LightGBMConfig.model_validate_json(args.config.read_text(encoding="utf-8"))
     data = args.rows.read_bytes()
+    rows_ref = f"sha256:{hashlib.sha256(data).hexdigest()}"
+    if args.dataset_ref is None:
+        args.dataset_ref = rows_ref
+    elif args.dataset_ref.startswith("sha256:") and args.dataset_ref != rows_ref:
+        sys.exit(f"--dataset-ref {args.dataset_ref} is not the rows file ({rows_ref})")
     rows = [json.loads(line) for line in data.decode("utf-8").splitlines()]
     t0 = time.perf_counter()
     scoring = score(rows, config, dataset_ref=args.dataset_ref, code_commit=args.commit)
@@ -145,6 +154,13 @@ def run_evaluate(args: argparse.Namespace) -> None:
     result["refused_folds"] = {str(k): v for k, v in scoring.refused.items()}
     result["rows_sha256"] = hashlib.sha256(data).hexdigest()
     result["dataset_ref"], result["commit"] = args.dataset_ref, args.commit
+    result["run"] = {
+        "debug": args.debug,
+        "seed": args.seed,
+        "resamples": args.resamples,
+        "floor_resamples": args.floor_resamples,
+        "lightgbm": lgb.__version__,
+    }
     result["seconds"] = round(time.perf_counter() - t0, 1)
     args.out.write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
     scored_path = args.out.with_suffix(".scored.jsonl")
@@ -179,7 +195,7 @@ def main() -> None:
     v.add_argument("--rows", type=Path, required=True)
     v.add_argument("--config", type=Path, required=True)
     v.add_argument("--out", type=Path, required=True)
-    v.add_argument("--dataset-ref", default="unpinned")
+    v.add_argument("--dataset-ref", default=None, help="default: the rows file sha256")
     v.add_argument("--commit", default="unpinned")
     v.add_argument("--resamples", type=_positive, default=10000)
     v.add_argument("--floor-resamples", type=_positive, default=300)

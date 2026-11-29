@@ -6,6 +6,7 @@ time at stressed cost. Synthetic rows only: `x1` drives P(UP) - P(DOWN)."""
 import itertools
 import math
 import random
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -13,7 +14,7 @@ import pytest
 
 from app.core.bet import LABEL_VERSION
 from app.core.enums import Timeframe
-from app.learning.trainer import LightGBMConfig
+from app.learning.trainer import LightGBMConfig, TrainingRefused
 from app.learning.walkforward import Scored, ev_trades, evaluate, score
 from app.prediction.transforms import TRANSFORM_SCHEMA
 
@@ -129,7 +130,7 @@ def test_a_refused_fold_is_recorded_and_scored_with_the_prior(
 
     def flaky(rows: list[dict[str, Any]], config: LightGBMConfig, **kw: Any) -> Any:
         if kw["fold"] == 1:
-            raise ValueError("the temperature fit hit its search edge (T = 20)")
+            raise TrainingRefused("the temperature fit hit its search edge (T = 20)")
         return real(rows, config, **kw)
 
     monkeypatch.setattr(wf, "train", flaky)
@@ -138,3 +139,24 @@ def test_a_refused_fold_is_recorded_and_scored_with_the_prior(
     window = [s for s in result.scored if s.model_fold == 1]
     assert window and all(s.probs == s.prior for s in window)
     assert ev_trades(window, cost=1.07) == []
+
+
+def test_refused_rows_never_trade_even_on_an_unbalanced_prior() -> None:
+    """A refused fold is scored with its train prior. A trending prior (UP 0.30, DOWN 0.21)
+    would clear cost/d on these rows if traded, so refused rows are skipped outright."""
+    rows = [Scored(1, T0.timestamp() + 900 * i, T0.timestamp() + 900 * i + 600,
+                   T0.timestamp() + 900 * i + 600, (0.30, 0.21, 0.49), (0.30, 0.21, 0.49), 0,
+                   13.0, 13.0, True) for i in range(100)]  # fmt: skip
+    assert ev_trades(rows, cost=1.07) == []
+    assert ev_trades([replace(r, refused=False) for r in rows], cost=1.07)  # would trade
+
+
+def test_a_leak_is_not_a_refused_fold(monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.learning.walkforward as wf
+
+    def leaky(rows: list[dict[str, Any]], config: LightGBMConfig, **kw: Any) -> Any:
+        raise ValueError("a bad row, not a statistical refusal")
+
+    monkeypatch.setattr(wf, "train", leaky)
+    with pytest.raises(ValueError, match="bad row"):
+        score(_rows(), CFG, dataset_ref="synthetic@wf", code_commit="test")
