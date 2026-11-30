@@ -26,7 +26,8 @@ plan, data sources, SHA-256 of the exact bytes). Each row is point in time:
   before #128 and the live recorder's versions, which are not registered yet (#17).
 Only one feature schema is exported. With `transforms`, `features` are the M04 transforms
 of the recorded snapshot (`transform_from_store`, the function the live recorder feeds a
-transform model with), under TRANSFORM_SCHEMA.
+transform model with), under TRANSFORM_SCHEMA; with `cross_versions` (#217) the six
+cross-market features are added and the schema is CROSS_SCHEMA (`m04.transforms.v2`).
 
 Each version is read on its source's session schedule (`SourceRegistry.resolve_schedule`,
 the one the recorder uses); the manifest records each schedule as `session:<id>`.
@@ -62,7 +63,7 @@ import hashlib
 import json
 import os
 import sqlite3
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -89,8 +90,20 @@ from app.learning.lifecycle import (
 )
 from app.market_data.features import ATR_M15, FEATURE_SCHEMA
 from app.market_data.session import SessionSchedule
-from app.market_data.sources import HoldoutToken, SourceRegistry, require_unsealed
+from app.market_data.sources import (
+    DATA_ONLY_SOURCES,
+    SOURCE_SYMBOLS,
+    HoldoutToken,
+    SourceRegistry,
+    require_unsealed,
+)
 from app.market_data.store import CandleStore
+from app.prediction.cross_market import (
+    CROSS_FEATURE_SET,
+    CROSS_SCHEMA,
+    CROSS_SYMBOLS,
+    cross_snapshot,
+)
 from app.prediction.transforms import TRANSFORM_SCHEMA, transform_from_store
 from app.storage.journal import Journal, payload_as
 from app.validation.splits import WalkForward, walk_forward
@@ -217,12 +230,19 @@ def export_dataset(
     session: SessionSchedule | None,
     opening: HoldoutToken | None = None,
     barrier_k: Decimal = TARGET_ATR,
+    cross_versions: Mapping[str, str] | None = None,
 ) -> DatasetManifest:
     """Write the dataset to `out`, register its manifest, and return it. `session` (no
     default, so a caller always states it): the schedule the caller expects the barrier
     labels and transforms to be read on. Each version is read on its registered source's
     schedule (as the recorder is); a different `session` is refused, and None accepts the
-    source's."""
+    source's.
+
+    `cross_versions` (#217; PRD #214): cross symbol -> its candle dataset version. With it,
+    each row's features are the transforms plus the cross features (`cross_snapshot`, schema
+    CROSS_SCHEMA), read at the snapshot's `available_at` on the schedule each cross
+    version's source is bound to. Every cross symbol must be given, each bound to a
+    data-only source of that symbol, and sealed like the gold versions."""
     label_version = barrier_label_version(barrier_k)
     hs = sorted(horizons, key=horizon_key)
     longest = max(h.length for h in hs)
@@ -235,6 +255,15 @@ def export_dataset(
     for source in sorted(set(sources.values())):
         require_unsealed(source, window_end, start=window_start, opening=opening)
     schedules = {v: registry.resolve_schedule(v, session) for v in sources}
+    cross = _cross_sources(registry, cross_versions, transforms)
+    if set(cross) & set(sources):
+        raise ValueError(f"a version is both gold and cross: {sorted(set(cross) & set(sources))}")
+    for source in sorted(set(cross.values())):
+        require_unsealed(source, window_end, start=window_start, opening=opening)
+    cross_stores, cross_schedules = {}, {}
+    for sym, v in (cross_versions or {}).items():
+        cross_stores[sym] = CandleStore(conn, dataset_version=v)
+        cross_schedules[sym] = registry.resolve_schedule(v, None)
     stores = {v: CandleStore(conn, dataset_version=v) for v in sources}
     plan = walk_forward(window_start, window_end, train=train, test=test, embargo=embargo,
                         holdout=holdout)  # fmt: skip
@@ -274,6 +303,8 @@ def export_dataset(
         features = (transform_from_store(stores[snap.dataset_version], s,
                                          session=schedules[snap.dataset_version])
                     if transforms else s)  # fmt: skip
+        if cross:
+            features = cross_snapshot(features, cross_stores, cross_schedules)
         row = _row(snap, split, labels, barriers, news.at(s.as_of), features)
         row["folds"] = folds
         row["data_source"] = sources[snap.dataset_version]
@@ -287,14 +318,18 @@ def export_dataset(
                      *(f"learning_outcomes:{horizon_key(h)}" for h in hs),
                      f"labels:{label_version}",
                      *(f"session:{sid}" for sid in sorted({_schedule_id(x)
-                                                          for x in schedules.values()})),
-                     *([f"transforms:{TRANSFORM_SCHEMA}"] if transforms else []),
+                                                          for x in [*schedules.values(),
+                                                                    *cross_schedules.values()]})),
+                     *([f"transforms:{CROSS_SCHEMA if cross else TRANSFORM_SCHEMA}"]
+                       if transforms else []),
+                     *([f"cross:{CROSS_FEATURE_SET}"] if cross else []),
+                     *(f"cross:{s}:{v}" for s, v in sorted((cross_versions or {}).items())),
                      "journal:news.assessment"],
         window_start=window_start, window_end=window_end,
         splits=[Split(name="development", start=window_start, end=plan.holdout.start),
                 Split(name="holdout", start=plan.holdout.start, end=plan.holdout.end)],
         folds=[FoldWindow(**asdict(f)) for f in plan.folds],
-        embargo=embargo, data_sources=sources,
+        embargo=embargo, data_sources={**sources, **cross},  # disjoint: checked above
         content_hash=f"sha256:{hashlib.sha256(data).hexdigest()}",
         label_stats=[_era("all", [lab for labs in kept.values() for lab in labs]),
                      *(_era(name, labs) for name, labs in kept.items())],
@@ -304,6 +339,30 @@ def export_dataset(
     tmp.write_bytes(data)
     os.replace(tmp, out)
     return manifest
+
+
+def _cross_sources(registry: SourceRegistry, cross_versions: Mapping[str, str] | None,
+                   transforms: bool) -> dict[str, str]:  # fmt: skip
+    """Each cross version's data source, or refused: every cross symbol is given, each
+    version is bound to a data-only source of its symbol, and transforms are on."""
+    if not cross_versions:
+        return {}
+    if not transforms:
+        raise ValueError("cross features extend the transforms: pass transforms=True")
+    if set(cross_versions) != set(CROSS_SYMBOLS):
+        raise ValueError(f"every cross symbol needs a version: {sorted(CROSS_SYMBOLS)}, "
+                         f"given {sorted(cross_versions)}")  # fmt: skip
+    out = {}
+    for symbol, version in sorted(cross_versions.items()):
+        source = registry.require(version)[0]
+        if source not in DATA_ONLY_SOURCES:
+            raise ValueError(f"{symbol} version {version} is bound to {source}, not a "
+                             "data-only source")  # fmt: skip
+        if SOURCE_SYMBOLS.get(source) != symbol:
+            raise ValueError(f"{symbol} version {version} is bound to {source}, a "
+                             f"{SOURCE_SYMBOLS.get(source)} source")  # fmt: skip
+        out[version] = source
+    return out
 
 
 def _schedule_id(schedule: SessionSchedule | None) -> str:

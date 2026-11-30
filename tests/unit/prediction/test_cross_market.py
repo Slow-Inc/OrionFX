@@ -9,13 +9,17 @@ from decimal import Decimal
 import pytest
 from tests.support.cross_market import SCHEDULES, cross_bars
 
+from app.core.contracts import FeatureSnapshot
 from app.core.enums import Timeframe
 from app.prediction.cross_market import (
+    CROSS_FEATURE_SET,
+    CROSS_SCHEMA,
     CROSS_SYMBOLS,
     MAX_STALE,
     RETURN_SLOTS,
     cross_features,
     cross_keys,
+    cross_snapshot,
 )
 
 D = Decimal
@@ -146,3 +150,13 @@ def test_the_last_bars_before_the_friday_close_are_read() -> None:
     t = datetime(2026, 1, 9, 21, 45, tzinfo=UTC)  # Friday 16:45 New York, 15 min to close
     out = cross_features(t, cross_bars(t), SCHEDULES)
     assert all(out[k] is not None for k in cross_keys())
+
+
+def test_the_schema_and_feature_set_ids_are_pinned() -> None:
+    assert (CROSS_SCHEMA, CROSS_FEATURE_SET) == ("m04.transforms.v2", "m04.cross.v1")
+
+
+def test_cross_snapshot_refuses_anything_but_a_v1_transforms_snapshot() -> None:
+    snap = FeatureSnapshot.model_construct(feature_schema="m02.features.v1")
+    with pytest.raises(ValueError, match=r"m04.transforms.v1"):
+        cross_snapshot(snap, {}, SCHEDULES)
