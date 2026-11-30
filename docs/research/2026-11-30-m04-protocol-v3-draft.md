@@ -59,7 +59,7 @@ Each would be its own version, with its own viability run.
 - **Measured on the estimate:**
   - `available_at − as_of` is 0 s on all 315,615 rows;
   - the v1 export is byte-identical to v2's counted export, `e8cc4ed4…`;
-  - 0 rows differ between v1 and v2x outside the six keys;
+  - row by row, v1 and v2x are equal as parsed JSON (every other field, `dataset_version` included) once the six `X.*` keys are removed from v2x's `features` and the `feature_schema` field is set aside (the two exports differ there by design). Checked on all 315,615 rows, with 0 mismatches;
   - the v2x export is `5ec0aa55c24c851bdaf7bd7f479c2df272feda42d9bd7edd348d53b236eb3630`.
 - **The same-rows subset** (`scripts/cross_subset.py`):
   - it keeps, byte for byte and in order, the rows on which all six cross features are present, and refuses any non-v2 row;
@@ -67,8 +67,8 @@ Each would be its own version, with its own viability run.
   - **the subset's sha256, recorded at the hash, is the counted data.** Every counted result's `rows_sha256` must equal it before the run is recorded. As in v2, this is a manual precondition;
   - **estimate:** 302,510 of 315,615 rows (95.85%), `b17f0f1466698e5014a637b20aa9b162a21c1fdb0d7c69ab20df045b03fb7f73`. It was built with a standalone filter using the same rule, because `scripts/cross_subset.py` postdates `af86db5`.
 - **Coverage per fold (estimate):**
-  - test windows of folds 0–19 drop 1.5–3.9%;
-  - **test fold 20 drops 61.9%.** The root is HistData's real Feb–Jul 2023 gap, which also thins gold. In v2 that window (`"19"`) was already thin and not covered;
+  - scored test folds 1–19 drop 1.5–3.9% (test fold 0 is model fold 0's calibration slice and is never scored);
+  - **test fold 20 (scored by model fold 19) drops 61.9%.** The root is HistData's real Feb–Jul 2023 gap, which also thins gold. In v2 that window (`"19"`) was already thin and not covered;
   - **the mechanism is only partly measured.** M15 staleness explains about a quarter of the drop. The rest is H1 keys at None, and that has not been measured. The pre-hash export reports None counts per key (§6).
 - **Scope limit, stated now:** in the 2023 gap months the subset is a non-random slice: the rows where all three symbols happen to have bars. Comparing the arms on the same rows is fair, but it says little about that era.
 
@@ -116,12 +116,12 @@ The two outcomes:
 
 **What a claim can reach under v3, stated now:**
 - Opening the holdout needs G3, the system tier (v2 §6). The system tier cannot serve a v2-schema model: the card fails closed at `predict`, and no live path calls `cross_snapshot`.
-- **So the best possible v3 outcome is "walk-forward pass, holdout closed"** until a cross-aware system tier exists. That tier would need its own reviewed PR, and none is planned before #17.
-- If the tier is built, **holdout cross data is imported only by the recorded opening step**, never before. The holdout is then filtered to the same subset rule. That shrinks §5's trade estimate by the holdout's own drop rate, which is unknown until opening.
+- **So the best possible v3 outcome is "walk-forward pass, holdout closed".** **v3 stops there.** A cross-aware system tier would change pinned files (as v2's G3 support did), so it is not an allowed change under v3. Opening the holdout for X1 is a **v4**, which carries X1 frozen as run and adds the tier as its stated change. None is planned before #17.
+- Under that v4, **holdout cross data is imported only by the recorded opening step**, never before. The holdout is then filtered to the same subset rule. That shrinks §5's trade estimate by the holdout's own drop rate, which is unknown until opening.
 
 ## 5. Power and the expected outcome (estimates, recomputed at hash time)
 
-**Method:** v2's `2026-11-29-m04-protocol-v2-calc.py` functions, with the pooled n_eff scaled by the subset share: 4,346 × 0.9585 ≈ 4,166 pooled, about 2,114 direction rows, and about 217 per window.
+**Method (estimate; v2's FLAT 49.3% and cost/d 0.095 are assumed to hold on the subset, which §6 step 5 checks):** v2's `2026-11-29-m04-protocol-v2-calc.py` functions, with the pooled n_eff scaled by the subset share: 4,346 × 0.9585 ≈ 4,166 pooled, about 2,114 direction rows, and about 217 per window.
 - The run used `numpy` seed 141. An independent re-run agrees to within about ±0.03.
 - **Uniform scaling is an assumption.** At the hash, the measured n_eff replaces it, through a committed calc with a pinned seed and a test, as v2's has.
 
@@ -137,7 +137,7 @@ The two outcomes:
 
 **Holdout trade estimate:**
 - At N = 4, the DSR benchmark needs about 1,253 trades at a per-trade SR of 0.10, or 313 at SR 0.20.
-- At N = 8, the most the budget allows, those become 1,557 and 389.
+- At N = 8 (2 + 6, a ceiling this plan cannot reach, because it runs only B0s and X1), they would be 1,557 and 389.
 - The holdout holds about 1,260 trades at 2 per trading day, before the subset filter.
 
 **Expected outcome, stated now:**
@@ -173,7 +173,11 @@ The two outcomes:
      - It is declared on #132 with the diff that explains it before the hash.
      - An unexplained difference stops the work.
    - Then report coverage with None counts per key, build the subset with `scripts/cross_subset.py`, and record its sha256 as the counted data.
-5. **Measure n_eff** on the subset for B0s's and X1's feature sets. Record the thin windows, and recompute §5 from the measured values.
+5. **Viability on the subset (model-free), then n_eff.**
+   - The subset is not a uniform sample (§2), so §5's figures, which assume v2's shares, are re-derived.
+   - On the subset's rows, per year and over the scored windows: the label shares (UP/DOWN/FLAT), the direction-row share, and the median stressed cost/d, by the v2 viability path (`app.validation.viability`).
+   - **These are reported, not gated, and no rule moves on them.** The break-even hit of v2 §6 and §5's powers are recomputed from them.
+   - Then measure n_eff on the subset for B0s's and X1's feature sets, record the thin windows, and recompute §5 from the measured values.
 6. **Run the positive control** (§4).
 7. **Hash.** First an independent review of the final draft. The hash is then posted on #132, in the research index and in the run log.
 
