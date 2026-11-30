@@ -226,3 +226,33 @@ def test_the_worker_backs_off_on_a_fault_and_refreshes_the_recorder(live: Live) 
     AutonomyWorker(live.conn, live.loop, roster=live.roster, recorder=rec,
                    account_mode=lambda: live.mode, clock=lambda: live.now).tick()  # fmt: skip
     assert [m.card.model_version for m in rec._predictors] == ["1", "2"]
+
+
+def test_regression_225_an_owner_crowned_v2_champion_is_never_served(
+    conn: sqlite3.Connection,
+) -> None:
+    """PRD #214 decision 6 at runtime: the cross symbols have no live source (#17), the
+    runtime transforms only for a v1 card, so a v2 champion is handed the M02 snapshot and
+    `predict` refuses it: no forecast, nothing journaled, M05 waits."""
+    from app.prediction.cross_market import CROSS_SCHEMA
+
+    w = World(conn)
+    weights = _weights("0")
+    card = _adapter_card("1", weights).model_copy(update={"feature_schema": CROSS_SCHEMA})
+    w.life.propose_candidate(card, dataset_refs=["gc@1"])
+    w.artifacts.files_[card.ref] = ModelFiles(card, weights, tracer.ADAPTER)
+    w.life.promote(MODEL, "1", modes=[Mode.SHADOW, Mode.DEMO], evidence_refs=["x02:r"],
+                   policy_ref="p", approved_by=OWNER_ACTOR, approval_ref="owner")  # fmt: skip
+    loader = ArtifactLoader(w.registry, allowed_packages=("app.prediction.adapters",))
+    roster = ModelRoster(w.life, w.artifacts, loader, model_id=MODEL)
+    BarLog(conn).record(FeatureSnapshot(
+        symbol="XAUUSD", feature_schema=FEATURE_SCHEMA, values={H1_DIR: D(1), M15_DIR: D(1)},
+        quality=DataQuality.OK, as_of=T0, available_at=T0 + timedelta(seconds=1),
+        valid_until=T0 + timedelta(minutes=15)), timeframe=M15, provenance=Provenance.LIVE,
+        mode=Mode.SHADOW, dataset_version="v1")  # fmt: skip
+    now = T0 + timedelta(seconds=5)
+    assert roster.champion(Mode.SHADOW, now) is not None  # loaded: the refusal is predict's
+    forecaster = ChampionForecaster(conn, roster, candles=w.candles, symbol="XAUUSD",
+                                    timeframe=M15, account_mode=lambda: Mode.SHADOW,
+                                    clock=lambda: now)  # fmt: skip
+    assert forecaster.tick() is None and _journaled(conn) == []

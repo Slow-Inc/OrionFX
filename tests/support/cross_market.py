@@ -7,12 +7,13 @@ from decimal import Decimal
 
 from app.core.contracts import CandleClosed
 from app.core.enums import Timeframe
+from app.core.time import TIMEFRAME_DURATION
 from app.market_data.session import FX_NY_1700, XAUUSD_NY_1700, SessionSchedule
 from app.prediction.cross_market import CROSS_SYMBOLS
 
 D = Decimal
 M15, H1 = Timeframe.M15, Timeframe.H1
-SIZE = {M15: timedelta(minutes=15), H1: timedelta(hours=1)}
+SIZE = {tf: TIMEFRAME_DURATION[tf] for tf in (M15, H1)}
 SCHEDULES: dict[str, SessionSchedule] = {"XAGUSD": XAUUSD_NY_1700, "EURUSD": FX_NY_1700}
 BASE = {"XAGUSD": 20.0, "EURUSD": 1.1}
 

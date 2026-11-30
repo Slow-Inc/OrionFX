@@ -52,7 +52,7 @@ from app.learning.evaluation import class_prior, fold_report, log_loss
 from app.learning.export import horizon_key
 from app.prediction.adapters import lightgbm_native as adapter
 from app.prediction.card import BASELINE_BRIER, BRIER, ModelCard, TrainingRecord
-from app.prediction.cross_market import CROSS_SCHEMA, cross_keys
+from app.prediction.cross_market import CROSS_SCHEMA, cross_keys, is_cross_key
 from app.prediction.transforms import TRANSFORM_SCHEMA, transform_keys
 
 __all__ = [
@@ -117,7 +117,7 @@ class LightGBMConfig(ContractModel):
     def feature_schema(self) -> str:
         """CROSS_SCHEMA if any feature is a cross-market one (`X.*`, #223), else
         TRANSFORM_SCHEMA. Derived, not a field, so a v1 config's hash is unchanged."""
-        return CROSS_SCHEMA if any(f.startswith("X.") for f in self.features) else TRANSFORM_SCHEMA
+        return CROSS_SCHEMA if any(is_cross_key(f) for f in self.features) else TRANSFORM_SCHEMA
 
     @property
     def label(self) -> str:

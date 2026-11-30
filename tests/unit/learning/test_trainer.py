@@ -357,3 +357,13 @@ def test_an_unknown_cross_key_is_refused() -> None:
     bad = TINY.model_copy(update={"features": [*FEATURES, "X.USDJPY.H1.log_return"]})
     with pytest.raises(LeakSuspected, match="USDJPY"):
         train(rows, bad, dataset_ref=D_REF, code_commit="test")
+
+
+def test_regression_225_a_v1_configs_hash_and_json_are_unchanged_by_the_v2_schema() -> None:
+    """`feature_schema` is derived, never serialized: a v1 config hashes as it did on main
+    before #224 (fe6f7702..., measured there), so a v1 artifact keeps its identity."""
+    assert "feature_schema" not in TINY.as_json
+    assert lightgbm_native.config_hash(TINY.as_json) == (
+        "sha256:fe6f77023b984ea6865bd49401e9b46b1abb83a1d8466762b156460fd5f687a0"
+    )
+    assert TINY.feature_schema == TRANSFORM_SCHEMA
