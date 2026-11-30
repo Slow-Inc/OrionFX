@@ -41,7 +41,8 @@ CROSS = {"XAGUSD": "xag-t", "EURUSD": "eur-t"}
 
 
 def _cross(conn: sqlite3.Connection, versions: dict[str, str] = CROSS,
-           keys: dict[str, str] = KEYS) -> dict[str, CandleStore]:  # fmt: skip
+           keys: dict[str, str] = KEYS, eur_until: datetime | None = None,
+           ) -> dict[str, CandleStore]:  # fmt: skip
     """Cross bars for the whole gold range, each symbol bound to its data-only key."""
     bars = cross_bars(_bar_close(N) + timedelta(hours=1), start=T0 - timedelta(days=2))
     stores = {}
@@ -50,7 +51,8 @@ def _cross(conn: sqlite3.Connection, versions: dict[str, str] = CROSS,
         stores[sym] = CandleStore(conn, dataset_version=version)
         for series in bars[sym].values():
             for bar in series:
-                stores[sym].save(bar)
+                if sym != "EURUSD" or eur_until is None or bar.close_time <= eur_until:
+                    stores[sym].save(bar)
     return stores
 
 
@@ -75,7 +77,11 @@ def test_rows_carry_the_v1_transforms_plus_the_cross_features_read_at_available_
 ) -> None:
     stores = _cross(conn)
     rows, manifest = _export(conn, tmp_path / "x.jsonl", cross_versions=CROSS)
-    plain, _ = _export(conn, tmp_path / "p.jsonl")
+    plain, plain_manifest = _export(conn, tmp_path / "p.jsonl")
+    refs0 = plain_manifest.source_refs  # type: ignore[attr-defined]
+    assert f"transforms:{TRANSFORM_SCHEMA}" in refs0 and not any(
+        r.startswith("cross:") for r in refs0
+    )
     assert rows and {r["feature_schema"] for r in rows} == {CROSS_SCHEMA}
     assert CROSS_SCHEMA != TRANSFORM_SCHEMA
     v1 = {r["as_of"]: r["features"] for r in plain}
@@ -194,5 +200,33 @@ def test_the_coverage_script_prints_each_windows_dropped_share(
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith("window rows kept dropped%")
     for line, (w, c) in zip(lines[1:], script["coverage"](rows).items(), strict=True):
-        assert line.split()[:4] == [w, str(c["rows"]), str(c["kept"]),
-                                    f"{script['dropped_percent'](c):.2f}"]  # fmt: skip
+        assert line.split() == [w, str(c["rows"]), str(c["kept"]),
+                                f"{script['dropped_percent'](c):.2f}",
+                                *(str(c.get(f"none:{s}", 0)) for s in CROSS_SYMBOLS)]  # fmt: skip
+
+
+def test_a_sparse_cross_store_exports_nulls_that_coverage_counts(
+    conn: sqlite3.Connection, gold: CandleStore, tmp_path: Path
+) -> None:
+    """EURUSD stops quoting halfway: the real export writes null EURUSD features from then
+    on, XAGUSD's stay, and coverage counts the dropped rows; a zero-row fold still lists."""
+    import runpy
+
+    cut = _bar_close(N // 2)
+    stores = _cross(conn, eur_until=cut)
+    assert stores["EURUSD"].bars("EURUSD", M15, as_of=_bar_close(N))[-1].close_time <= cut
+    rows, manifest = _export(conn, tmp_path / "s.jsonl", cross_versions=CROSS)
+    late = [
+        r for r in rows if datetime.fromisoformat(r["available_at"]) > cut + timedelta(minutes=31)
+    ]
+    assert late and all(r["features"]["X.EURUSD.M15.log_return"] is None for r in late)
+    assert all(r["features"]["X.XAGUSD.M15.log_return"] is not None for r in late)
+    script = runpy.run_path(str(Path(__file__).parents[2] / "scripts" / "cross_coverage.py"))
+    got = script["coverage"](rows, len(manifest.folds))  # type: ignore[attr-defined]
+    assert sum(c.get("none:EURUSD", 0) for c in got.values()) >= len(late)
+    assert len([w for w in got if w != "holdout"]) == 2 * len(manifest.folds)  # type: ignore[attr-defined]
+    assert script["coverage"]([], 2) == {"train:0": {"rows": 0, "kept": 0},
+                                         "test:0": {"rows": 0, "kept": 0},
+                                         "train:1": {"rows": 0, "kept": 0},
+                                         "test:1": {"rows": 0, "kept": 0},
+                                         "holdout": {"rows": 0, "kept": 0}}  # fmt: skip

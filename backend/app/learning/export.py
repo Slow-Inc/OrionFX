@@ -256,6 +256,8 @@ def export_dataset(
         require_unsealed(source, window_end, start=window_start, opening=opening)
     schedules = {v: registry.resolve_schedule(v, session) for v in sources}
     cross = _cross_sources(registry, cross_versions, transforms)
+    if set(cross) & set(sources):
+        raise ValueError(f"a version is both gold and cross: {sorted(set(cross) & set(sources))}")
     for source in sorted(set(cross.values())):
         require_unsealed(source, window_end, start=window_start, opening=opening)
     cross_stores, cross_schedules = {}, {}
@@ -327,7 +329,7 @@ def export_dataset(
         splits=[Split(name="development", start=window_start, end=plan.holdout.start),
                 Split(name="holdout", start=plan.holdout.start, end=plan.holdout.end)],
         folds=[FoldWindow(**asdict(f)) for f in plan.folds],
-        embargo=embargo, data_sources={**sources, **cross},
+        embargo=embargo, data_sources={**sources, **cross},  # disjoint: checked above
         content_hash=f"sha256:{hashlib.sha256(data).hexdigest()}",
         label_stats=[_era("all", [lab for labs in kept.values() for lab in labs]),
                      *(_era(name, labs) for name, labs in kept.items())],

@@ -1,6 +1,7 @@
 """Protocol v2's hashed record (#132) is reproducible from its builder, and the power
-calculation its document quotes still prints those numbers. A drift in a pinned file, a
-`build.py` literal or a calc formula fails CI instead of leaving a stale record."""
+calculation its document quotes still prints those numbers. v2 is closed, so each pin is
+checked against the file at V2_COMMIT; the working tree may move on (#132, #217). A wrong
+pin, a `build.py` literal or a calc formula drift fails CI instead of a stale record."""
 
 import contextlib
 import hashlib

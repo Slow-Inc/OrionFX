@@ -1,7 +1,7 @@
 """Per-fold coverage of the cross-market features in an exported dataset (#217; PRD #214).
 Model-free: it counts rows, never fits or scores anything.
 
-    uv run python scripts/cross_coverage.py <export.jsonl>
+    uv run python scripts/cross_coverage.py <export.jsonl> [<folds>]
 
 For each development fold's train and test window, and the holdout: the rows, and how
 many have every cross feature (`cross_keys`), with the share dropped and the count of None
@@ -18,10 +18,17 @@ from typing import Any
 from app.prediction.cross_market import CROSS_SYMBOLS, cross_keys
 
 
-def coverage(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
+def coverage(rows: list[dict[str, Any]], folds: int = 0) -> dict[str, dict[str, int]]:
     """window -> {"rows", "kept", "none:<SYMBOL>"}; windows are `train:<k>`, `test:<k>`
-    and `holdout`."""
-    out: dict[str, Counter[str]] = {}
+    and `holdout`. With `folds` (the manifest's count), every fold's windows and the holdout
+    are listed, an empty one as 0 rows."""
+    out: dict[str, Counter[str]] = {
+        w: Counter(rows=0, kept=0)
+        for w in [
+            *(f"{p}:{k}" for k in range(folds) for p in ("train", "test")),
+            *(["holdout"] if folds else []),
+        ]
+    }
     keys = cross_keys()
     for r in rows:
         if r["split"] == "holdout":
@@ -30,9 +37,10 @@ def coverage(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
             windows = [f"{part}:{k}" for part in ("train", "test") for k in r["folds"][part]]
         missing = {k.split(".")[1] for k in keys if r["features"].get(k) is None}
         for w in windows:
-            c = out.setdefault(w, Counter())
+            c = out.setdefault(w, Counter(rows=0, kept=0))
             c["rows"] += 1
-            c["kept"] += not missing
+            if not missing:
+                c["kept"] += 1
             for s in missing:
                 c[f"none:{s}"] += 1
 
@@ -53,8 +61,9 @@ def dropped_percent(c: dict[str, int]) -> float:
 def main() -> None:
     path = Path(sys.argv[1])
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    folds = int(sys.argv[2]) if len(sys.argv) > 2 else 0
     print("window rows kept dropped% " + " ".join(f"none:{s}" for s in CROSS_SYMBOLS))
-    for w, c in coverage(rows).items():
+    for w, c in coverage(rows, folds).items():
         print(f"{w} {c['rows']} {c['kept']} {dropped_percent(c):.2f} "
               + " ".join(str(c.get(f"none:{s}", 0)) for s in CROSS_SYMBOLS))  # fmt: skip
 

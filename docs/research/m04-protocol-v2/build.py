@@ -22,7 +22,7 @@ from app.validation.protocol import (
 )
 
 DOC = "docs/research/2026-11-29-m04-protocol-v2.md"
-PINNED = {  # frozen at certification; an allowed change keeps these and logs an erratum (§5)
+PINNED = {  # frozen at certification; checked at v2's commit since v2 closed (#132, #217)
     "docs/research/2026-11-29-m04-protocol-v2.md": "d8a83fa5baf4584a1d5ce70a3e81511ec0ea718b9ba3acbe4d8bcdbb36108b3e",
     "docs/research/2026-11-28-m04-protocol-v1.md": "ffed4baa1655c993c8a56123db256318214f5b5523d05edc998174275f846282",
     "docs/research/2026-11-29-m04-protocol-v2-calc.py": "cc939c0885ec89cd9b714a60c32f5c5ef500b35483239abc0bc922903eaac18d",
