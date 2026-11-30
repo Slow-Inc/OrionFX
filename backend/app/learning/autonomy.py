@@ -76,6 +76,7 @@ from app.market_data.features import FEATURE_SCHEMA
 from app.market_data.session import SessionSchedule
 from app.market_data.store import CandleStore
 from app.prediction.card import BRIER, ModelCard
+from app.prediction.cross_market import CROSS_SCHEMA
 from app.prediction.transforms import TRANSFORM_SCHEMA, transform_from_store
 from app.storage.audit import audit
 from app.storage.db import transaction
@@ -502,6 +503,10 @@ class Autonomy:
             reasons.append("LABEL_VERSION_MISMATCH")
         if card.feature_schema != policy.feature_schema:
             reasons.append("FEATURE_SCHEMA_MISMATCH")
+        if card.feature_schema == CROSS_SCHEMA:
+            # PRD #214 decision 6: the cross symbols have no live source before #17, so a
+            # model reading them could never be served; it is never a candidate.
+            reasons.append("CROSS_FEATURES_WITHOUT_LIVE_SOURCE")
         manifest = self._life.registry.get("model", card.model_id, card.model_version)
         if (self._life.candidate(card.model_id, card.model_version) is None
                 or manifest is None or card.artifact_hash is None

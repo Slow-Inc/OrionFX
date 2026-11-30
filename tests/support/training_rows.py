@@ -72,3 +72,21 @@ def rows(seed: int = 130) -> list[dict[str, Any]]:
 def trained() -> TrainedModel:
     """`TINY` trained on `rows()`, once per test session."""
     return train(rows(), TINY, dataset_ref=DATASET_REF, code_commit="test")
+
+
+CROSS_FEATURE = "X.XAGUSD.H1.log_return"
+CROSS_TINY = TINY.model_copy(update={"features": [*FEATURES, CROSS_FEATURE]})
+"""`TINY` plus one cross feature: trains as `m04.transforms.v2` (#223)."""
+
+
+def cross_rows(seed: int = 130) -> list[dict[str, Any]]:
+    """`rows()` as an `m04.transforms.v2` export: every v1 feature unchanged, plus one cross
+    feature that is noise (#223)."""
+    from app.prediction.cross_market import CROSS_SCHEMA
+
+    rng = random.Random(seed + 1)
+    out = rows(seed)
+    for r in out:
+        r["feature_schema"] = CROSS_SCHEMA
+        r["features"][CROSS_FEATURE] = f"{rng.gauss(0, 1):.6f}"
+    return out
