@@ -6,6 +6,17 @@
 
 ---
 
+## M04 cross-market path (PRD #214) and the v3 draft (2026-11-29/30, AFK; tdd + verify ran per code PR; scrutinize ran via independent subagents on #224 and on the v3 draft; local simplify/code-review not run, OpenCode reviewed each head; security-review ran once through a subagent with no finding at confidence ≥ 8, n-a elsewhere)
+
+**Shipped:**
+- #218–#222, #224, #226: HistData XAGUSD/EURUSD import with per-symbol clock checks; point-in-time cross features (`m04.transforms.v2`); the export with cross versions; trainer and adapter support; the `CROSS_FEATURES_WITHOUT_LIVE_SOURCE` refusal; the same-rows subset; reading bars by open time;
+- #217 closed with the real export: v1 still `e8cc4ed4…`, 0 mismatched rows, a 0 s anchor, subset 95.85%. Fold 20 is thinned by HistData's 2023 gap;
+- #227: the v3 draft, unhashed.
+
+**Not shipped:** any counted v3 run. It waits on the owner's acknowledgement of option A on #132 and on the draft's §6 steps.
+
+**Evidence:** #217 comment 7279874167; #132 comment 7281424067; #225 comment 7280696125.
+
 ## M04 training-loop batch: #127–#134 merged; protocol v1 non-viable (2026-11-28/29, AFK; OpenCode review loop and independent subagent reviews per PR)
 
 **Goal:** finish the training pipeline and run the M04 loop to an honest outcome (PRD #120).
