@@ -5,8 +5,8 @@
 Run: `uv run python docs/research/m04-protocol-v2/build.py`. The JSON is the hashed record;
 the prose and the rationale live in `../2026-11-29-m04-protocol-v2.md`. The record pins the
 sha256 of every file it relies on as frozen literals (`PINNED`), so an allowed change (§5)
-keeps the hash; `tests/unit/validation/test_protocol_v2_record.py` flags any pinned file
-that differs from its pin without a logged erratum. The hash is recorded outside these files (#132, the research
+keeps the hash. v2 is closed (#200, #202), so `tests/unit/validation/test_protocol_v2_record.py`
+checks each pin against the file at v2's commit, not the working tree (#132, #217). The hash is recorded outside these files (#132, the research
 index, the run log), because a file cannot hold its own hash.
 """
 

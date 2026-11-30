@@ -316,7 +316,8 @@ def export_dataset(
                      *(f"learning_outcomes:{horizon_key(h)}" for h in hs),
                      f"labels:{label_version}",
                      *(f"session:{sid}" for sid in sorted({_schedule_id(x)
-                                                          for x in schedules.values()})),
+                                                          for x in [*schedules.values(),
+                                                                    *cross_schedules.values()]})),
                      *([f"transforms:{CROSS_SCHEMA if cross else TRANSFORM_SCHEMA}"]
                        if transforms else []),
                      *([f"cross:{CROSS_FEATURE_SET}"] if cross else []),

@@ -174,3 +174,25 @@ def test_a_window_reaching_into_the_seal_is_refused_for_a_sealed_cross_source(
             session=None, cross_versions=CROSS, **PLAN,  # type: ignore[arg-type]
         )  # fmt: skip
     assert not (tmp_path / "x.jsonl").exists()
+
+
+def test_the_coverage_script_prints_each_windows_dropped_share(
+    conn: sqlite3.Connection, gold: CandleStore, tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    import runpy
+
+    _cross(conn)
+    rows, manifest = _export(conn, tmp_path / "x.jsonl", cross_versions=CROSS)
+    assert {"session:xauusd-ny-1700", "session:fx-ny-1700"} <= set(manifest.source_refs)  # type: ignore[attr-defined]
+    path = str(Path(__file__).parents[2] / "scripts" / "cross_coverage.py")
+    script = runpy.run_path(path)
+    assert script["dropped_percent"]({"rows": 8, "kept": 6}) == 25.0
+    assert script["dropped_percent"]({"rows": 0, "kept": 0}) == 0.0
+    monkeypatch.setattr("sys.argv", ["cross_coverage.py", str(tmp_path / "x.jsonl")])
+    runpy.run_path(path, run_name="__main__")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("window rows kept dropped%")
+    for line, (w, c) in zip(lines[1:], script["coverage"](rows).items(), strict=True):
+        assert line.split()[:4] == [w, str(c["rows"]), str(c["kept"]),
+                                    f"{script['dropped_percent'](c):.2f}"]  # fmt: skip

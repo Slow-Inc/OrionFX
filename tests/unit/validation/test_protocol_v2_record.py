@@ -51,8 +51,11 @@ def test_every_pin_is_the_file_at_v2s_commit() -> None:
     assert must <= set(pins) and len(pins) == 24
 
     def at_v2(path: str) -> bytes:
-        return subprocess.run(["git", "show", f"{V2_COMMIT}:{path}"], cwd=root,
-                              capture_output=True, check=True).stdout  # fmt: skip
+        got = subprocess.run(["git", "show", f"{V2_COMMIT}:{path}"], cwd=root,
+                             capture_output=True)  # fmt: skip
+        why = got.stderr.decode().strip()
+        assert got.returncode == 0, f"cannot read {path} at {V2_COMMIT[:7]} (shallow clone?): {why}"
+        return got.stdout
 
     drift = sorted(p for p, digest in pins.items()
                    if hashlib.sha256(at_v2(p)).hexdigest() != digest)  # fmt: skip

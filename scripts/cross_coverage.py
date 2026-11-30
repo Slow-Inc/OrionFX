@@ -45,13 +45,17 @@ def coverage(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     return {w: dict(out[w]) for w in sorted(out, key=order)}
 
 
+def dropped_percent(c: dict[str, int]) -> float:
+    """The share of a window's rows a model reading every cross feature would drop."""
+    return 100 * (1 - c["kept"] / c["rows"]) if c["rows"] else 0.0
+
+
 def main() -> None:
     path = Path(sys.argv[1])
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     print("window rows kept dropped% " + " ".join(f"none:{s}" for s in CROSS_SYMBOLS))
     for w, c in coverage(rows).items():
-        dropped = 100 * (1 - c["kept"] / c["rows"]) if c["rows"] else 0.0
-        print(f"{w} {c['rows']} {c['kept']} {dropped:.2f} "
+        print(f"{w} {c['rows']} {c['kept']} {dropped_percent(c):.2f} "
               + " ".join(str(c.get(f"none:{s}", 0)) for s in CROSS_SYMBOLS))  # fmt: skip
 
 
