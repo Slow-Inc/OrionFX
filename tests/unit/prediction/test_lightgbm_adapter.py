@@ -18,7 +18,7 @@ from tests.support.training_rows import FEATURES
 
 from app.core.contracts import EligibilityRecord, FeatureSnapshot, sha256_ref
 from app.core.enums import DataQuality, Direction, Eligibility, Mode
-from app.learning.trainer import ADAPTER_MODULE, TrainedModel
+from app.learning.trainer import ADAPTER_MODULE, TrainedModel, train
 from app.prediction.adapters import lightgbm_native
 from app.prediction.card import ModelCard
 from app.prediction.engine import (
@@ -230,3 +230,61 @@ def test_an_adapter_module_loaded_without_its_card_is_refused_not_a_type_error(
     reg, loader = _registered(conn, approve=True)
     with pytest.raises(Refused, match="card"):
         _live(reg, loader, card=None, weights=None)
+
+
+# --- m04.transforms.v2 (#223) ---------------------------------------------------------------
+
+
+def _cross_model() -> TrainedModel:
+    return train(training_rows.cross_rows(), training_rows.CROSS_TINY, dataset_ref="synthetic@x",
+                 code_commit="test")  # fmt: skip
+
+
+def test_a_v2_card_and_v2_weights_build_and_serve() -> None:
+    m = _cross_model()
+    card = m.card(model_id="m04-lgbm", model_version="1", evidence_refs=["dataset:synthetic@x"])
+    native = lightgbm_native.build(card, m.weights)
+    x = {**X, training_rows.CROSS_FEATURE: Decimal("0.4")}
+    probs = native.predict(x)
+    assert abs(float(sum(probs.values())) - 1) < 1e-9 and all(v >= 0 for v in probs.values())
+
+
+def test_a_schema_disagreeing_between_card_and_weights_is_refused() -> None:
+    from app.prediction.cross_market import CROSS_SCHEMA
+
+    with pytest.raises(ValueError, match="feature schema"):
+        lightgbm_native.build(_card(feature_schema=CROSS_SCHEMA), _model().weights)
+
+
+def test_live_a_v2_card_given_the_m02_or_v1_snapshot_is_refused_so_m05_waits(
+    conn: sqlite3.Connection,
+) -> None:
+    """No live source for the cross symbols yet (#17): the runtime transforms only for a
+    v1 card (`runtime/autonomy.py`), so a v2 card is handed another schema and `predict`
+    refuses it (`snapshot_problem`) instead of serving."""
+    from app.prediction.cross_market import CROSS_SCHEMA
+
+    m = _cross_model()
+    card = m.card(model_id="m04-lgbm", model_version="1", evidence_refs=["dataset:synthetic@x"])
+    reg = ArtifactRegistry(conn, clock=lambda: T0 - timedelta(days=1))
+    reg.register("model", card.manifest(), actor="m07")
+    reg.set_eligibility(EligibilityRecord(
+        subject_hash=card.manifest().artifact_hash, subject_kind="model",
+        subject_ref=card.ref, user_enabled=True, eligibility=Eligibility.SHADOW_ONLY,
+        approved_modes=[Mode.SHADOW], context={}, evidence_refs=["test"],
+        policy_version="test", expires_at=None, revoked_at=None,
+    ), actor="owner")  # fmt: skip
+    loader = ArtifactLoader(reg, allowed_packages=("app.prediction.adapters",))
+    loaded = load_model(loader, reg, model_id="m04-lgbm", version="1", module=ADAPTER_MODULE,
+                        mode=Mode.SHADOW, now=T0, card=card, weights=m.weights)  # fmt: skip
+    for schema in (TRANSFORM_SCHEMA, "m02.features.v1"):
+        snap = _snapshot().model_copy(update={"feature_schema": schema})
+        with pytest.raises(Refused, match=rf"is not {CROSS_SCHEMA}"):
+            predict(loaded, snap, now=T0 + timedelta(seconds=2))
+
+
+def test_card_and_weights_agreeing_on_an_unknown_schema_are_refused() -> None:
+    card, weights = _repinned(lambda b: b.update({"feature_schema": "m02.features.v1"}),
+                              feature_schema="m02.features.v1")  # fmt: skip
+    with pytest.raises(ValueError, match="feature schema"):
+        lightgbm_native.build(card, weights)

@@ -317,3 +317,43 @@ def test_barrier_label_versions_name_k_in_hundredths(k: str, version: str) -> No
 def test_a_barrier_width_that_is_not_a_positive_finite_hundredth_is_refused(k: str) -> None:
     with pytest.raises(ValueError):
         barrier_label_version(Decimal(k))
+
+
+# --- m04.transforms.v2 (#223) ---------------------------------------------------------------
+
+CROSS_TINY = training_rows.CROSS_TINY
+
+
+def test_a_config_with_a_cross_feature_trains_as_v2_on_v2_rows() -> None:
+    from app.prediction.cross_market import CROSS_SCHEMA
+
+    m = train(training_rows.cross_rows(), CROSS_TINY, dataset_ref=D_REF, code_commit="test")
+    card = m.card(model_id="m", model_version="1", evidence_refs=["x02:run:t"])
+    assert card.feature_schema == json.loads(m.weights)["feature_schema"] == CROSS_SCHEMA
+    assert card.required_features == CROSS_TINY.features
+
+
+def test_a_cross_feature_on_v1_rows_is_refused() -> None:
+    rows = training_rows.rows()
+    for r in rows:
+        r["features"][training_rows.CROSS_FEATURE] = "0.1"  # present, but the rows are v1
+    with pytest.raises(ValueError, match=r"m04\.transforms\.v1"):
+        examples(rows, CROSS_TINY, "train")
+
+
+def test_a_v1_config_reads_v2_rows_and_stays_v1() -> None:
+    """B0 on the cross arm's rows (#214 declaration 2): v2 rows hold every v1 feature."""
+    m = train(training_rows.cross_rows(), TINY, dataset_ref=D_REF, code_commit="test")
+    card = m.card(model_id="m", model_version="1", evidence_refs=["x02:run:t"])
+    assert card.feature_schema == json.loads(m.weights)["feature_schema"] == TRANSFORM_SCHEMA
+    plain = examples(training_rows.rows(), TINY, "train")
+    assert np.array_equal(examples(training_rows.cross_rows(), TINY, "train").x, plain.x)
+
+
+def test_an_unknown_cross_key_is_refused() -> None:
+    rows = training_rows.cross_rows()
+    for r in rows:
+        r["features"]["X.USDJPY.H1.log_return"] = "0.1"
+    bad = TINY.model_copy(update={"features": [*FEATURES, "X.USDJPY.H1.log_return"]})
+    with pytest.raises(LeakSuspected, match="USDJPY"):
+        train(rows, bad, dataset_ref=D_REF, code_commit="test")

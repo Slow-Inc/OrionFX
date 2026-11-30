@@ -2,7 +2,8 @@
 trades or touches the runtime.
 
 Input: the rows of one `export_dataset(..., transforms=True)` file (M04 transforms under
-TRANSFORM_SCHEMA, `m07.labels.tb.v2` barrier labels, splits in time order). Output: a
+TRANSFORM_SCHEMA, or CROSS_SCHEMA with the cross features (#223), `m07.labels.tb.v2`
+barrier labels, splits in time order). Output: a
 `TrainedModel` holding the native weights file for the `lightgbm_native` adapter and what
 its card states.
 
@@ -51,6 +52,7 @@ from app.learning.evaluation import class_prior, fold_report, log_loss
 from app.learning.export import horizon_key
 from app.prediction.adapters import lightgbm_native as adapter
 from app.prediction.card import BASELINE_BRIER, BRIER, ModelCard, TrainingRecord
+from app.prediction.cross_market import CROSS_SCHEMA, cross_keys
 from app.prediction.transforms import TRANSFORM_SCHEMA, transform_keys
 
 __all__ = [
@@ -110,6 +112,12 @@ class LightGBMConfig(ContractModel):
     calibrator: Literal["temperature"] = "temperature"
     label_version: str = LABEL_VERSION
     """The barrier label the rows must carry (`barrier_label_version`, #132)."""
+
+    @property
+    def feature_schema(self) -> str:
+        """CROSS_SCHEMA if any feature is a cross-market one (`X.*`, #223), else
+        TRANSFORM_SCHEMA. Derived, not a field, so a v1 config's hash is unchanged."""
+        return CROSS_SCHEMA if any(f.startswith("X.") for f in self.features) else TRANSFORM_SCHEMA
 
     @property
     def label(self) -> str:
@@ -185,11 +193,16 @@ def examples(
     """The rows of `part` (see `_in_part`) with every feature and a barrier label; refuses
     rows of another feature schema or label version."""
     xs, ys, starts, ends, dists, moves, windows = [], [], [], [], [], [], []
+    # v2 rows hold every v1 feature, so a v1 config reads them too; a v2 config reads only
+    # v2 rows. Reading the same file is not the same rows: a v2 config also drops rows
+    # with a None cross feature. B0 and the cross arm share rows only on the
+    # `scripts/cross_subset.py` file (#214 declaration 2).
+    readable = {config.feature_schema, CROSS_SCHEMA}
     for r in rows:
         if not _in_part(r, part, fold):
             continue
-        if r["feature_schema"] != TRANSFORM_SCHEMA:
-            raise ValueError(f"rows are {r['feature_schema']}, not {TRANSFORM_SCHEMA}")
+        if r["feature_schema"] not in readable:
+            raise ValueError(f"rows are {r['feature_schema']}, not {config.feature_schema}")
         label = r["barrier_labels"].get(config.label)
         values = [r["features"].get(k) for k in config.features]
         if label is None or None in values:
@@ -228,6 +241,8 @@ def uniqueness(start: NDArray[np.float64], end: NDArray[np.float64]) -> NDArray[
 
 def _check_leaks(train: Examples, config: LightGBMConfig) -> None:
     known = set(transform_keys(Timeframe))
+    if config.feature_schema == CROSS_SCHEMA:
+        known |= set(cross_keys())
     unknown = [f for f in config.features if f not in known]
     if unknown:
         raise LeakSuspected(f"not M04 transform features: {unknown}")
@@ -306,7 +321,7 @@ class TrainedModel:
         c = self.config
         return ModelCard(
             model_id=model_id, model_version=model_version, artifact_hash=adapter_hash(),
-            lineage=ForecastLineage.CHART_ONLY, feature_schema=TRANSFORM_SCHEMA,
+            lineage=ForecastLineage.CHART_ONLY, feature_schema=c.feature_schema,
             required_features=c.features, feature_ranges=self.feature_ranges,
             horizon=c.horizon, horizon_bars=c.horizon_bars,
             semantics=f"P(UP, DOWN, FLAT) of {c.label_version} over {c.horizon_bars}"
@@ -363,7 +378,7 @@ def train(
         "numpy": np.__version__}, code_commit=code_commit)  # fmt: skip
     bundle = {
         "format": adapter.FORMAT, "classes": list(adapter.CLASSES),
-        "features": config.features, "feature_schema": TRANSFORM_SCHEMA,
+        "features": config.features, "feature_schema": config.feature_schema,
         "label_version": config.label_version, "training_cutoff": cutoff.isoformat(),
         "training": record.model_dump(mode="json"), "config": config.as_json,
         "temperature": repr(temperature),

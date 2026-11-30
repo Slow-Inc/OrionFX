@@ -31,6 +31,7 @@ from app.core.bet import LABEL_VERSION
 from app.core.contracts import canonical_json, sha256_ref
 from app.core.enums import Direction
 from app.prediction.card import ModelCard, verified_weights
+from app.prediction.cross_market import CROSS_SCHEMA
 from app.prediction.transforms import TRANSFORM_SCHEMA
 
 FORMAT = "m04.lightgbm.v1"
@@ -82,8 +83,10 @@ def build(card: ModelCard, weights: bytes) -> LightGBMNative:
     _require(tuple(w["classes"]) == CLASSES, card, "the class order is not UP, DOWN, FLAT")
     _require(w["features"] == card.required_features, card,
              "the weights' features are not the card's")  # fmt: skip
-    _require(w["feature_schema"] == card.feature_schema == TRANSFORM_SCHEMA, card,
-             f"the feature schema is not {TRANSFORM_SCHEMA} on both card and weights")  # fmt: skip
+    _require(w["feature_schema"] == card.feature_schema
+             and card.feature_schema in (TRANSFORM_SCHEMA, CROSS_SCHEMA), card,
+             f"the feature schema is not one of {TRANSFORM_SCHEMA}, {CROSS_SCHEMA} on both"
+             " card and weights")  # fmt: skip
     _require(w["label_version"] == card.label_version == LABEL_VERSION, card,
              f"the label is not {LABEL_VERSION} on both card and weights")  # fmt: skip
     cutoff = card.training_cutoff

@@ -820,3 +820,21 @@ def test_a_winner_against_the_owners_live_champion_is_rejected_not_wedged(w: Wor
     assert w.life.champion(MODEL) == "1"
     assert w.loop.shadowing() == []
     assert w.loop.step(mode=Mode.DEMO) == []  # the next pass runs clean
+
+
+# --- a v2 (cross-market) model is never a candidate before #17 (#223; PRD #214 decision 6) ---
+
+
+def test_a_v2_card_is_refused_admission_even_under_a_v2_policy(w: World) -> None:
+    from app.prediction.cross_market import CROSS_SCHEMA
+
+    w.candidate("2", feature_schema=CROSS_SCHEMA)
+    assert "CROSS_FEATURES_WITHOUT_LIVE_SOURCE" in w.loop.submit("2", protocol_hash=HASH,
+                                                                 mode=Mode.DEMO)  # fmt: skip
+    w.ledger.protocols[HASH] = CertifiedProtocol(OWNER_ACTOR, {
+        **VALUES, "autonomy.feature_schema": CROSS_SCHEMA})  # fmt: skip
+    w.candidate("3", feature_schema=CROSS_SCHEMA)
+    assert w.loop.submit("3", protocol_hash=HASH, mode=Mode.DEMO) == [
+        "CROSS_FEATURES_WITHOUT_LIVE_SOURCE"
+    ]
+    assert w.loop.shadowing() == []
