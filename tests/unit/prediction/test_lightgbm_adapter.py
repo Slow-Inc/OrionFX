@@ -281,3 +281,10 @@ def test_live_a_v2_card_given_the_m02_or_v1_snapshot_is_refused_so_m05_waits(
         snap = _snapshot().model_copy(update={"feature_schema": schema})
         with pytest.raises(Refused, match=rf"is not {CROSS_SCHEMA}"):
             predict(loaded, snap, now=T0 + timedelta(seconds=2))
+
+
+def test_card_and_weights_agreeing_on_an_unknown_schema_are_refused() -> None:
+    card, weights = _repinned(lambda b: b.update({"feature_schema": "m02.features.v1"}),
+                              feature_schema="m02.features.v1")  # fmt: skip
+    with pytest.raises(ValueError, match="feature schema"):
+        lightgbm_native.build(card, weights)

@@ -2,7 +2,8 @@
 trades or touches the runtime.
 
 Input: the rows of one `export_dataset(..., transforms=True)` file (M04 transforms under
-TRANSFORM_SCHEMA, `m07.labels.tb.v2` barrier labels, splits in time order). Output: a
+TRANSFORM_SCHEMA, or CROSS_SCHEMA with the cross features (#223), `m07.labels.tb.v2`
+barrier labels, splits in time order). Output: a
 `TrainedModel` holding the native weights file for the `lightgbm_native` adapter and what
 its card states.
 
@@ -192,8 +193,10 @@ def examples(
     """The rows of `part` (see `_in_part`) with every feature and a barrier label; refuses
     rows of another feature schema or label version."""
     xs, ys, starts, ends, dists, moves, windows = [], [], [], [], [], [], []
-    # v2 rows hold every v1 feature, so a v1 config reads them too (B0 on the cross
-    # arm's rows, #214); a v2 config reads only v2 rows.
+    # v2 rows hold every v1 feature, so a v1 config reads them too; a v2 config reads only
+    # v2 rows. Reading the same file is not the same rows: a v2 config also drops rows
+    # with a None cross feature. B0 and the cross arm share rows only on the
+    # `scripts/cross_subset.py` file (#214 declaration 2).
     readable = {config.feature_schema, CROSS_SCHEMA}
     for r in rows:
         if not _in_part(r, part, fold):
