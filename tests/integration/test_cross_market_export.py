@@ -195,11 +195,12 @@ def test_the_coverage_script_prints_each_windows_dropped_share(
     script = runpy.run_path(path)
     assert script["dropped_percent"]({"rows": 8, "kept": 6}) == 25.0
     assert script["dropped_percent"]({"rows": 0, "kept": 0}) == 0.0
-    monkeypatch.setattr("sys.argv", ["cross_coverage.py", str(tmp_path / "x.jsonl")])
+    folds = len(manifest.folds)  # type: ignore[attr-defined]
+    monkeypatch.setattr("sys.argv", ["cross_coverage.py", str(tmp_path / "x.jsonl"), str(folds)])
     runpy.run_path(path, run_name="__main__")
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith("window rows kept dropped%")
-    for line, (w, c) in zip(lines[1:], script["coverage"](rows).items(), strict=True):
+    for line, (w, c) in zip(lines[1:], script["coverage"](rows, folds).items(), strict=True):
         assert line.split() == [w, str(c["rows"]), str(c["kept"]),
                                 f"{script['dropped_percent'](c):.2f}",
                                 *(str(c.get(f"none:{s}", 0)) for s in CROSS_SYMBOLS)]  # fmt: skip
@@ -230,3 +231,29 @@ def test_a_sparse_cross_store_exports_nulls_that_coverage_counts(
                                          "train:1": {"rows": 0, "kept": 0},
                                          "test:1": {"rows": 0, "kept": 0},
                                          "holdout": {"rows": 0, "kept": 0}}  # fmt: skip
+
+
+def test_a_version_given_as_both_gold_and_cross_is_refused(
+    conn: sqlite3.Connection, gold: CandleStore, tmp_path: Path
+) -> None:
+    _cross(conn)
+    with pytest.raises(ValueError, match="both gold and cross"):
+        export_dataset(
+            conn, symbol="XAUUSD", timeframe=M15, horizons=[H4],
+            dataset_versions=["v1", "xag-t"], window_start=_bar_close(0),
+            window_end=_bar_close(N), dataset_id="xau-dup", version="1",
+            out=tmp_path / "x.jsonl", transforms=True, session=None,
+            cross_versions=CROSS, **PLAN,  # type: ignore[arg-type]
+        )  # fmt: skip
+
+
+def test_the_coverage_cli_requires_the_fold_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import runpy
+
+    (tmp_path / "x.jsonl").write_text("", encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["cross_coverage.py", str(tmp_path / "x.jsonl")])
+    with pytest.raises(SystemExit):
+        runpy.run_path(str(Path(__file__).parents[2] / "scripts" / "cross_coverage.py"),
+                       run_name="__main__")  # fmt: skip

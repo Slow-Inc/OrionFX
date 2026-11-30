@@ -41,3 +41,39 @@ def test_a_symbol_without_a_store_or_in_another_version_gives_none(
     assert all(got[k] is None for k in cross_keys() if k.startswith("X.EURUSD."))
     assert all(got[k] is not None for k in cross_keys() if k.startswith("X.XAGUSD."))
     assert cross_from_store(T, {"XAGUSD": store}, SCHEDULES)["X.EURUSD.H1.log_return"] is None
+
+
+def test_bars_of_another_version_never_leak_in(conn: sqlite3.Connection) -> None:
+    bars = cross_bars(T)
+    other = CandleStore(conn, dataset_version="eur-other")
+    for series in bars["EURUSD"].values():
+        for bar in series:
+            other.save(bar)
+    read = {
+        "XAGUSD": CandleStore(conn, dataset_version="hd-xag-t"),
+        "EURUSD": CandleStore(conn, dataset_version="hd-eur-t"),
+    }  # both empty
+    got = cross_from_store(T, read, SCHEDULES)
+    assert all(v is None for v in got.values())
+
+
+def test_regression_225_the_newest_bars_by_open_time_are_read_even_if_one_arrived_late(
+    conn: sqlite3.Connection,
+) -> None:
+    """An old bar backfilled late ties the newest bar's `available_at`: taking the newest by
+    availability could skip the bar before the newest, so the reader orders by open time."""
+    bars = cross_bars(T)
+    m15 = bars["EURUSD"][Timeframe.M15]
+    late = m15[-3].model_copy(update={"available_at": T})
+    stored = {**bars["EURUSD"], Timeframe.M15: [*m15[:-3], late, *m15[-2:]]}
+    store = CandleStore(conn, dataset_version="hd-eur-t")
+    for series in stored.values():
+        for bar in series:
+            store.save(bar)
+    got = cross_from_store(T, {"EURUSD": store}, SCHEDULES)
+    want = cross_features(T, {"EURUSD": stored}, SCHEDULES)
+    assert {k: v for k, v in got.items() if "EURUSD" in k} == {
+        k: v for k, v in want.items() if "EURUSD" in k}  # fmt: skip
+    assert got["X.EURUSD.M15.log_return"] is not None
+    newest = store.newest_by_open("EURUSD", Timeframe.M15, as_of=T, limit=2)
+    assert [b.open_time for b in newest] == [m15[-2].open_time, m15[-1].open_time]

@@ -33,7 +33,7 @@ from app.core.enums import Timeframe
 from app.core.time import TIMEFRAME_DURATION
 from app.market_data.session import SessionSchedule, next_slot
 from app.market_data.store import CandleStore
-from app.prediction.transforms import TRANSFORM_SCHEMA
+from app.prediction.transforms import TRANSFORM_SCHEMA, Q
 
 __all__ = [
     "CROSS_FEATURE_SET",
@@ -45,6 +45,8 @@ __all__ = [
     "cross_from_store",
     "cross_keys",
     "cross_snapshot",
+    "is_cross_key",
+    "missing_cross_symbols",
 ]
 
 CROSS_SYMBOLS = ("XAGUSD", "EURUSD")
@@ -56,7 +58,6 @@ MAX_STALE = timedelta(minutes=30)
 """[PROPOSED] Two M15 slots: a symbol whose newest M15 bar is older has stopped quoting
 (closed, or a feed gap), so its features would describe an earlier market (PRD #214)."""
 RETURN_SLOTS = 12
-Q = Decimal("1e-12")
 _FEATURES = ((Timeframe.M15, "log_return", 1), (Timeframe.H1, "log_return", 1),
              (Timeframe.H1, "log_return_12", RETURN_SLOTS))  # fmt: skip
 _DEPTH = {Timeframe.M15: 2, Timeframe.H1: RETURN_SLOTS + 1}
@@ -68,6 +69,17 @@ PerSymbol = dict[tuple[Timeframe, str], Decimal | None]
 
 def cross_keys() -> list[str]:
     return [f"X.{s}.{tf}.{name}" for s in CROSS_SYMBOLS for tf, name, _ in _FEATURES]
+
+
+def is_cross_key(name: str) -> bool:
+    """Whether a feature name is in the cross-market namespace (`X.*`): one rule for the
+    trainer's schema and the tools."""
+    return name.startswith("X.")
+
+
+def missing_cross_symbols(features: Mapping[str, object]) -> set[str]:
+    """The cross symbols with any of their features absent or None in `features`."""
+    return {k.split(".")[1] for k in cross_keys() if features.get(k) is None}
 
 
 def _slots_back(bars: Sequence[CandleClosed], slots: int, schedule: SessionSchedule | None,
@@ -118,7 +130,7 @@ def cross_from_store(
 ) -> Values:
     """`cross_features` over the bars each cross symbol's store held at `t` (its own
     dataset version); a symbol with no store gives None features."""
-    bars = {s: {tf: store.bars(s, tf, as_of=t, limit=n) for tf, n in _DEPTH.items()}
+    bars = {s: {tf: store.newest_by_open(s, tf, as_of=t, limit=n) for tf, n in _DEPTH.items()}
             for s, store in stores.items()}  # fmt: skip
     return cross_features(t, bars, schedules)
 

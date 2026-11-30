@@ -160,3 +160,36 @@ def test_cross_snapshot_refuses_anything_but_a_v1_transforms_snapshot() -> None:
     snap = FeatureSnapshot.model_construct(feature_schema="m02.features.v1")
     with pytest.raises(ValueError, match=r"m04.transforms.v1"):
         cross_snapshot(snap, {}, SCHEDULES)
+
+
+# --- boundaries (#225) ------------------------------------------------------------------------
+
+
+def test_staleness_is_inclusive_at_exactly_30_minutes() -> None:
+    t = WED + timedelta(minutes=45)
+    for gap, present in ((30, True), (31, False)):
+        bars = cross_bars(t)
+        bars["EURUSD"] = {tf: [b for b in s if b.close_time <= t - timedelta(minutes=gap)]
+                          for tf, s in bars["EURUSD"].items()}  # fmt: skip
+        last = bars["EURUSD"][M15][-1].close_time
+        out = cross_features(t, bars, SCHEDULES)
+        assert (t - last <= MAX_STALE) is present
+        assert any(out[k] is not None for k in cross_keys() if "EURUSD" in k) is present
+
+
+def test_exactly_twelve_h1_bars_are_one_short_of_a_twelve_slot_return() -> None:
+    bars = cross_bars(WED)
+    bars["EURUSD"][H1] = bars["EURUSD"][H1][-12:]
+    out = cross_features(WED, bars, SCHEDULES)
+    assert out["X.EURUSD.H1.log_return_12"] is None and out["X.EURUSD.H1.log_return"] is not None
+    bars["EURUSD"][H1] = cross_bars(WED)["EURUSD"][H1][-13:]
+    assert cross_features(WED, bars, SCHEDULES)["X.EURUSD.H1.log_return_12"] is not None
+
+
+def test_a_symbol_with_no_schedule_is_read_as_24_7() -> None:
+    """`None` is a 24/7 market (`next_slot`): EURUSD's midweek bars are contiguous on both
+    readings, so its features match."""
+    bars = cross_bars(WED)
+    assert cross_features(WED, bars, {**SCHEDULES, "EURUSD": None}) == cross_features(
+        WED, bars, SCHEDULES
+    )

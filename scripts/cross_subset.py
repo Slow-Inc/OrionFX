@@ -14,17 +14,19 @@ import json
 import sys
 from pathlib import Path
 
-from app.prediction.cross_market import cross_keys
+from app.prediction.cross_market import CROSS_SCHEMA, missing_cross_symbols
 
 
 def subset(src: Path, out: Path) -> tuple[int, int]:
-    """Write the complete rows of `src` to `out`; returns (kept, total)."""
-    keys = cross_keys()
+    """Write the complete rows of `src` to `out`; returns (kept, total). A row of another
+    schema refuses the whole file: the subset is defined on a v2 export only."""
     kept: list[str] = []
     lines = src.read_text(encoding="utf-8").splitlines()
     for line in lines:
-        features = json.loads(line)["features"]
-        if all(features.get(k) is not None for k in keys):
+        row = json.loads(line)
+        if row["feature_schema"] != CROSS_SCHEMA:
+            raise ValueError(f"a row is {row['feature_schema']}, not {CROSS_SCHEMA}")
+        if not missing_cross_symbols(row["features"]):
             kept.append(line)
     tmp = out.with_name(out.name + ".tmp")
     tmp.write_bytes("".join(x + "\n" for x in kept).encode("utf-8"))

@@ -78,6 +78,18 @@ class CandleStore:
         ).fetchall()
         return [CandleClosed.model_validate_json(r[0]) for r in reversed(rows)]
 
+    def newest_by_open(self, symbol: str, timeframe: Timeframe, *, as_of: datetime, limit: int
+                       ) -> list[CandleClosed]:  # fmt: skip
+        """The `limit` bars with the latest open times among those available at `as_of`,
+        oldest first. Unlike `bars(limit=...)`, which takes the newest by availability, this
+        holds even when a bar became available out of open-time order (#225)."""
+        rows = self.conn.execute(
+            "SELECT body FROM candles WHERE dataset_version = ? AND symbol = ?"
+            " AND timeframe = ? AND available_at <= ? ORDER BY open_time DESC LIMIT ?",
+            (self.dataset_version, symbol, timeframe.value, utc_iso(as_of), limit),
+        ).fetchall()
+        return [CandleClosed.model_validate_json(r[0]) for r in reversed(rows)]
+
     def latest_open(self, symbol: str, timeframe: Timeframe, *, as_of: datetime) -> datetime | None:
         """The open time of the newest `timeframe` bar available at `as_of` (indexed:
         `available_at` rises with `open_time` within a timeframe)."""
