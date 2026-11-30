@@ -96,7 +96,7 @@ The two outcomes:
 
 **The configs are files.** `b0s.json`, `x1.json` and `aa.json` (the exact feature order and seeds) are committed under `docs/research/m04-protocol-v3/` and pinned by sha256 in the record before any run. **No reserve arm runs under v3.** The 4 unused budget slots stay unused, and any other arm needs a new version.
 
-**Outcomes of X1, in order. Each is decided by code from the result JSON:**
+**Outcomes of X1, in order.** Outcomes 1 and 4 are decided by code (`app.learning.v2_gates.no_edge` and `walk_forward_verdict`). **The win rule in outcome 2 and B0s's exclusion are manual preconditions,** as v2's export hash was. They are computed from the committed result JSONs and posted on #132 with the numbers before any outcome is stated. A pure `wins(candidate, comparator, aa)` with a test may replace them in §6 step 1, before the pin:
 1. **`app.learning.v2_gates.no_edge(X1)` is true → stop.** The answer is "cross-market features add no edge at H1×12". This is a complete result.
 2. **Otherwise, X1 wins against B0s only if all of the following hold** on the same rows and windows:
    - X1 has ≥ 300 trades;
@@ -110,12 +110,12 @@ The two outcomes:
 
 **Positive control** (new, standing):
 - **When:** before the first counted run. It runs on the 2009 debug window, through the same Colab path, with the known edge injected into an `X.*` key, so the cross path itself is tested.
-- **Data:** a v2-schema debug export of 2009 built from `hd-xau-v5`, `hd-xag-v1` and `hd-eur-v1` (silver starts 2009-05-03, so the export starts after its warm-up). It is filtered by `scripts/cross_subset.py`. The injection is the label's direction (+1 UP, −1 DOWN, 0 FLAT) plus N(0, 1) noise, as v2's control (`m04-v2-runs/positive_control.py`). If the injected key trips `_check_leaks` (`LEAK_SKILL` 0.9 in `trainer.py`), the noise is raised until it does not, and the level used is recorded.
+- **Data:** a cross-schema (`m04.transforms.v2`) debug export of 2009 built from `hd-xau-v5`, `hd-xag-v1` and `hd-eur-v1` (silver starts 2009-05-03, so the export starts after its warm-up). It is filtered by `scripts/cross_subset.py`. The injection is the label's direction (+1 UP, −1 DOWN, 0 FLAT) plus N(0, 1) noise, as v2's control (`m04-v2-runs/positive_control.py`). If the injected key trips `_check_leaks` (`LEAK_SKILL` 0.9 in `trainer.py`), the noise is raised until it does not, and the level used is recorded.
 - **Pass:** direction-skill LB > 0 **and** proxy expectancy > 0, read directly from the result (a `--debug` result is "not counted" by design).
 - **It is logged as debugging and is never counted.**
 
 **What a claim can reach under v3, stated now:**
-- Opening the holdout needs G3, the system tier (v2 §6). The system tier cannot serve a v2-schema model: the card fails closed at `predict`, and no live path calls `cross_snapshot`.
+- Opening the holdout needs G3, the system tier (v2 §6). The system tier cannot serve a cross-schema model (`m04.transforms.v2`). The adapter accepts that schema, but the live path builds only `m04.transforms.v1` snapshots, so the engine's `predict` refuses it (`snapshot_problem`). No live path calls `cross_snapshot`.
 - **So the best possible v3 outcome is "walk-forward pass, holdout closed".** **v3 stops there.** A cross-aware system tier would change pinned files (as v2's G3 support did), so it is not an allowed change under v3. Opening the holdout for X1 is a **v4**, which carries X1 frozen as run and adds the tier as its stated change. None is planned before #17.
 - Under that v4, **holdout cross data is imported only by the recorded opening step**, never before. The holdout is then filtered to the same subset rule. That shrinks §5's trade estimate by the holdout's own drop rate, which is unknown until opening.
 
@@ -153,7 +153,7 @@ The two outcomes:
    - **`cross_coverage.py` reports None counts per key,** not only per symbol.
 2. **Gold reader:**
    - Gold's `transform_from_store`, and the other `bars(limit=…)` readers, still select by `available_at` (the review of #226).
-   - **Deferral proposed, with its reason posted on #225 before the pin.** A fresh import has no late backfill, so ties cannot arise. Step 4's v1-hash check stops the work if gold bytes change.
+   - **Deferral proposed, with its reason posted on #225 before the pin.** A fresh import has no late backfill, so ties should not arise. **That is checked, not assumed:** step 4 adds a store query that must return 0 rows for (symbol, timeframe) pairs where a bar with a later `open_time` has an earlier `available_at` than a bar before it, or ties the newest bar's `available_at`. If it does not return 0, the fix lands before the pin. Step 4's v1-hash check also stops the work if gold bytes change.
    - If the deferral is not accepted on review, the fix lands here, before the pin. Step 4 then re-checks the v1 hash.
 3. **Pin the code base at main after steps 1–2.** The record (`docs/research/m04-protocol-v3/build.py`, as in v2) pins the sha256 of each of these repo paths:
    - `backend/app/learning/`: `export.py`, `labels.py`, `trainer.py`, `walkforward.py`, `v2_gates.py`, `evaluation.py`;
@@ -162,10 +162,11 @@ The two outcomes:
    - `backend/app/core/bet.py` (the cost constants) and `backend/app/validation/claimstats.py`;
    - `scripts/`: `walkforward.py`, `cross_subset.py`, `cross_coverage.py`, `histdata_import.py`;
    - `docs/research/m04-protocol-v3/`: `measure_neff.py` (copied from v2's folder; changed only if the subset needs it), `b0s.json`, `x1.json`, `aa.json`, and the calc with its pinned seed;
-   - this document.
+   - this document, **in its final form.** `build.py` runs at step 7, after §5 has been recomputed from steps 5–6, so the pin is never stale. A change to this document after step 7 is a new version.
 4. **Re-export at the pin, on a fresh VM.**
    - **Each of these checks must hold. If any one fails, work stops and nothing is hashed** (declaration 2, item 5):
      - the v1 export's hash is `e8cc4ed4…`;
+     - the store ordering query of step 2 returns 0 rows;
      - 0 rows mismatch;
      - `available_at − as_of` is 0 s on every row. Otherwise the join anchor changes, which is a code change that must come before the pin.
    - **Expected:** the v2x hash is `5ec0aa55…` and the subset hash is `b17f0f14…`.
@@ -194,6 +195,6 @@ The two outcomes:
 
 ## 8. What this version does not cover
 
-- **Promotion of any kind.** A v2-schema card is refused autonomous candidacy (`CROSS_FEATURES_WITHOUT_LIVE_SOURCE`) and fails closed at `predict`. No live cross-market source exists before #17.
+- **Promotion of any kind.** A cross-schema card is refused autonomous candidacy (`CROSS_FEATURES_WITHOUT_LIVE_SOURCE`) and fails closed at `predict`. No live cross-market source exists before #17.
 - **Live and real-money thresholds.**
 - **Spot-feed parity with the broker.**
