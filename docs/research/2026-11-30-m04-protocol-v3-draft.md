@@ -17,7 +17,7 @@ v2 ended "no edge" (`2026-11-29-m04-protocol-v2-results.md`). B0's 3-class skill
 | Question | Does B0's feature set carry a 12-hour edge? | **Do the six cross-market features add direction to B0?** | v2 answered its question: no. |
 | Features | M5/M15/H1 gold transforms | B0's, plus `X.{XAGUSD,EURUSD}.{M15.log_return,H1.log_return,H1.log_return_12}` | PRD #214 decision 2, pre-declared before any data was read. |
 | Feature schema | `m04.transforms.v1` | `m04.transforms.v2` for the cross arm | Derived from the features (#224). |
-| Counted data | the export `e8cc4ed4…` | **the same-rows subset** whose sha256 is recorded at the hash (§2) | Declaration 2 item 1: B0 and the cross arm are scored on the same rows. |
+| Counted data | the export `e8cc4ed4…` | **the same-rows subset** whose sha256 is recorded at the hash (§2) | PRD #214 declaration 2, item 1: B0 and the cross arm are scored on the same rows. |
 | Arms | B0, #2–#6, reserve | **one candidate, X1, against a comparator, B0s, plus three A/A twins.** No reserve arm (§4). | v3 asks one question, so the plan leaves no room for choosing arms after results are seen. |
 | Selection | best expectancy among passing configs | **X1 is the only config that can be selected. B0s is a comparator only** (§4). | Re-testing v2's features on fewer rows is the multiple testing the proposal rules out. |
 | Early stop | B0 and #2 both `no_edge` | **X1 `no_edge`** (§4) | There is one candidate. |
@@ -101,16 +101,21 @@ The two outcomes:
 
 **Outcomes of X1, in order.** Every outcome is decided by code:
 - outcomes 1 and 4 by `app.learning.v2_gates.no_edge` and `walk_forward_verdict`;
-- outcome 2 by a pure `wins(candidate, comparator, aa)` in a new `app/learning/v3_gates.py`. It is written test-first in §6 step 1 and pinned in step 3, with a test per rule below.
+- outcome 2 by a pure `wins(candidate, comparator, aa, *, comparator_hash, rows_sha256)` in a new `app/learning/v3_gates.py`. It evaluates every condition of outcome 2: X1's 300 trades, the floor comparison or the fallback, and X1's G1b LB > 0. It is written test-first in §6 step 1 and pinned in step 3, with a test per rule below.
 
-**`wins` spec.** The inputs are result JSONs: X1, B0s, and `aa`, a sequence of exactly three twins. The seed-free hash is `lightgbm_native.config_hash` of the result's `config` with `seeds` removed. It returns a detail record with `wins` (a bool), the branch taken, the floor and the numbers, and that record is what is posted on #132. **It raises when:**
-- the candidate's features are not exactly the comparator's features plus `cross_keys()`;
-- the comparator's seed-free hash is not `b0s.json`'s;
-- a twin's seed-free hash is not the comparator's;
-- a twin's seeds are not its pinned set (6–10, 11–15, 16–20);
-- the inputs' `rows_sha256` values differ, or differ from the recorded subset hash. This turns §2's manual precondition into code;
-- an input's `run` is not `v2_gates.RUN_SETTINGS`, so a `--debug` result cannot feed the floor;
-- an input with ≥ 300 trades has no expectancy.
+**`wins` spec.**
+- **Inputs:** result JSONs for X1, B0s, and `aa`, a sequence of exactly three twins.
+  - `comparator_hash` is the pinned B0s seed-free hash: `lightgbm_native.config_hash` of `LightGBMConfig.model_validate(b0s.json).as_json` without `seeds`. That is the form a result's `config` carries; the raw file omits defaults and hashes differently.
+  - `rows_sha256` is the recorded subset hash, as bare hex (the result's `rows_sha256`, not the `sha256:`-prefixed `dataset_ref`).
+  - The seed-free hash of a result is `config_hash` of its `config` without `seeds`.
+- **Returns** a detail record: `wins` (a bool), the branch taken, the floor, and the numbers, with each seed set that fed the floor named. That record is what is posted on #132.
+- **It raises when:**
+  - the candidate's features are not exactly the comparator's features followed by `cross_keys()`, in that order (feature order changes the model under `feature_fraction`), or the candidate differs from the comparator in any other setting, seeds included;
+  - the comparator's seed-free hash is not `comparator_hash`, or its seeds are not B0s's pinned 1–5. A twin passed as the comparator is refused this way;
+  - a twin's seed-free hash is not the comparator's, or its seeds are not its pinned set (6–10, 11–15, 16–20);
+  - the inputs' `rows_sha256` values differ, or differ from `rows_sha256`. This turns §2's manual precondition into code;
+  - an input's `run` is not `v2_gates.RUN_SETTINGS`, so a `--debug` result cannot feed the floor, or the inputs' bootstrap `run.seed` values are not all v2's 132, so X1 cannot be re-evaluated on another seed;
+  - an input with ≥ 300 trades has no finite expectancy.
 
 The inputs are the committed result JSONs. The call and its numbers are posted on #132 before any outcome is stated. The outcomes:
 
@@ -121,7 +126,7 @@ The inputs are the committed result JSONs. The call and its numbers are posted o
    - **if B0s has fewer than 300 trades, or none:** X1 needs `daily_pnl_mean.lower > 0` instead (v2 §5's fallback, in effect word for word). This is the only case without a comparison to B0s, as in v2;
    - **X1's G1b (direction-skill) lower bound > 0.**
 3. **X1 is not no-edge but does not win, or wins and fails `walk_forward_verdict`** → the outcome is "no confirmed edge". Nothing else runs under v3.
-4. **X1 wins and `walk_forward_verdict` is "pass"** → X1 is the **sole finalist, frozen as run**, with no tuning after the result. It goes to v2 §6's opening conditions.
+4. **X1 wins and `walk_forward_verdict` is "pass"** → X1 is the **sole finalist, frozen as run**, with no tuning after the result. It is frozen for a v4. v3 stops with the holdout closed (below).
 
 **Cumulative N:** v2 counted 2 configs (B0 and #2). Every DSR and best-of-N input under v3 uses N = 2 + v3's counted configs, which is 4 under this plan. The run log counts per hash, so N is checked by hand at every claim.
 
@@ -184,7 +189,7 @@ The inputs are the committed result JSONs. The call and its numbers are posted o
    - `backend/app/core/bet.py` (the cost constants) and `backend/app/validation/claimstats.py`;
    - `scripts/`: `walkforward.py`, `cross_subset.py`, `cross_coverage.py`, `histdata_import.py`, `store_order_check.py`;
    - `docs/research/m04-protocol-v3/`: `measure_neff.py` (copied from v2's folder; changed only if the subset needs it), `positive_control.py`, `b0s.json`, `x1.json`, `aa.json`, `aa2.json`, `aa3.json`, and the calc with its pinned seed;
-   - this document, **in its final form.** `build.py` runs at step 7, after §5 has been recomputed from steps 5–6, so the pin is never stale. A change to this document after step 7 is a new version.
+   - this document, **pinned separately, in its final form.** The code paths above are read at the step-3 pin commit. This document is read at the step-7 commit, which becomes `V3_COMMIT`. `build.py` runs at step 7, after §5 has been recomputed from steps 5–6, so neither pin is stale. A change to this document after step 7 is a new version.
 4. **Re-export at the pin, on a fresh VM.**
    - **Each of these checks must hold. If any one fails, work stops and nothing is hashed** (declaration 2, item 5):
      - the v1 export's hash is `e8cc4ed4…`;
