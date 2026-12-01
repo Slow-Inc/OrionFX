@@ -4,12 +4,14 @@
 - the entry points a counted v3 run, its export or its decision executes (`ENTRIES`);
 - the transitive closure of every in-repo `app.*` module they import, at any depth and
   anywhere in a file (function-level imports included), with each package's `__init__.py`.
-  The scan is static, so a relative import, a dynamic one (`importlib.import_module`,
-  `__import__`) or an absolute import of an in-repo module outside `app.*` raises rather than
-  escaping the pin: the pin fails closed. The entry
+  The scan is static. A relative import, a call named `import_module` or `__import__`, or an
+  absolute import of an in-repo module outside `app.*` raises rather than escaping the pin.
+  Other `importlib` loading (`find_spec` plus `exec`, `spec_from_file_location`, `reload`)
+  is not recognised; `storage/artifacts.py` uses `find_spec` to check an installed package,
+  not to load repo code, and a new such use would need review; The entry
   points themselves are listed by hand (`ENTRIES`);
 - the committed configs (`CONFIGS`), every migration (since `migrate` builds the store),
-  and the guard itself (`GUARDS`).
+  the guard itself (`GUARDS`), and `uv.lock` with `pyproject.toml` (`DEPENDENCIES`).
 
 `tests/unit/validation/test_protocol_v3_pins.py` asserts `set(STEP3_PINNED) ==
 set(pinned_paths())`, so an import added later to a pinned path fails CI until the pin is
@@ -37,6 +39,9 @@ ENTRIES = (
 CONFIGS = tuple(V3 + n for n in ("b0s.json", "x1.json", "x1_debug.json", "aa.json",
                                  "aa2.json", "aa3.json"))  # fmt: skip
 GUARDS = (V3 + "pin_closure.py", "tests/unit/validation/test_protocol_v3_pins.py")
+DEPENDENCIES = ("uv.lock", "pyproject.toml")
+"""The third-party versions (numpy, LightGBM and the rest), pinned so the numeric stack
+cannot change between the pin and `V3_COMMIT` without failing CI."""
 """The rule that computes the pin and the test that enforces it, pinned too, so weakening
 the guard after the pin is itself caught."""
 
@@ -102,7 +107,7 @@ def pinned_paths() -> list[str]:
         todo.extend(_imports(f) - seen)
     migrations = sorted((ROOT / "migrations").glob("*.sql"))
     files = {p.relative_to(ROOT).as_posix() for p in (*seen, *migrations)}
-    return sorted(files | set(CONFIGS) | set(GUARDS))
+    return sorted(files | set(CONFIGS) | set(GUARDS) | set(DEPENDENCIES))
 
 
 def main() -> None:

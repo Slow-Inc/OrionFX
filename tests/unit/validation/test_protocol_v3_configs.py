@@ -8,7 +8,6 @@ from typing import Any
 
 from app.learning.trainer import LightGBMConfig
 from app.learning.v3_gates import B0S_SEEDS, LIGHTGBM_VERSION, TWINS, seed_free_hash, stops, wins
-from app.prediction.adapters.lightgbm_native import config_hash
 from app.prediction.cross_market import cross_keys
 
 ROOT = Path(__file__).parents[3]
@@ -42,7 +41,7 @@ def _result(config: dict[str, Any], expectancy: float, direction: float) -> dict
 
 
 def _comparator_hash() -> str:
-    return config_hash({k: v for k, v in _config("b0s.json").items() if k != "seeds"})
+    return seed_free_hash({"config": _config("b0s.json")})
 
 
 def test_b0s_is_v2s_b0_and_its_hash_matches_v2s_real_result() -> None:

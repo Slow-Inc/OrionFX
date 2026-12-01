@@ -84,3 +84,7 @@ def test_a_repo_root_package_import_fails_the_closure(tmp_path: Path, line: str)
     f.write_text(line + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="outside app"):
         closure["_imports"](f)
+
+
+def test_the_dependency_lock_is_pinned() -> None:
+    assert {"uv.lock", "pyproject.toml"} <= set(PINS)
