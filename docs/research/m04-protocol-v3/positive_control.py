@@ -6,9 +6,10 @@ target key, the noise level and the seed as parameters. With v2's settings
 
 It writes a copy of the same-rows subset (`scripts/cross_subset.py`'s output) in which
 `--key` is replaced by the label's direction (+1 UP, -1 DOWN, 0 FLAT) plus N(0, `--sigma`)
-noise; unlabelled rows are left unchanged. **What it tests:** that the trainer and the
-walk-forward path read an `X.*` feature on cross-schema rows and learn from it, so the gates
-can see a known edge through that path. **What it does not test:** whether the cross
+noise; unlabelled rows are left unchanged. **What the control is meant to show**, once its
+output is run through `scripts/walkforward.py`: that the trainer and the walk-forward path
+read an `X.*` feature on cross-schema rows and learn from it, so the gates can see a known
+edge through that path. **What it does not test:** whether the cross
 features' values are right; that is the job of the `cross_market` unit tests and
 `scripts/cross_coverage.py`.
 
@@ -16,7 +17,11 @@ Refusals (the output is written only if none fires):
 - for a cross key, a row that is not on the subset (not `m04.transforms.v2`, or with any
   cross feature missing), so the control runs on the rows the arms run on;
 - a run that injects nothing, so a control that tests nothing cannot be written;
-- an output path equal to the input.
+- an output path equal to the input, or an output that already exists (a stale output
+  could otherwise survive a refusal and be used by a later run).
+
+It writes to a fresh temp file beside the output (`mkstemp`, so it can never be the input)
+and moves it into place only when nothing was refused.
 
 Run:
     uv run python docs/research/m04-protocol-v3/positive_control.py <subset.jsonl> <out.jsonl>
@@ -30,8 +35,10 @@ it does not, and the level used is recorded on #132 with the result.
 
 import argparse
 import json
+import os
 import random
 import sys
+import tempfile
 from pathlib import Path
 
 from app.prediction.cross_market import CROSS_SCHEMA, is_cross_key, missing_cross_symbols
@@ -49,10 +56,14 @@ def main() -> None:
     args = p.parse_args()
     if args.out.resolve() == args.src.resolve():
         sys.exit("the output is the same file as the input")
+    if args.out.exists():
+        sys.exit(f"{args.out} already exists: remove it first")
     rnd = random.Random(args.seed)
     cross = is_cross_key(args.key)
     injected = 0
-    tmp = args.out.with_name(args.out.name + ".tmp")
+    fd, name = tempfile.mkstemp(dir=args.out.resolve().parent, suffix=".tmp")
+    os.close(fd)
+    tmp = Path(name)
     try:
         with (
             open(args.src, encoding="utf-8") as src,

@@ -3,6 +3,7 @@ the target key, noise and seed as parameters, so the leak goes into a cross (`X.
 
 import json
 import runpy
+import statistics
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,7 @@ def _run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rows: list[dict[str, o
          *args: str) -> list[dict[str, object]]:  # fmt: skip
     src, out = tmp_path / "in.jsonl", tmp_path / "out.jsonl"
     src.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    out.unlink(missing_ok=True)  # each call is a fresh run
     monkeypatch.setattr("sys.argv", ["positive_control.py", str(src), str(out), *args])
     runpy.run_path(SCRIPT, run_name="__main__")
     return [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
@@ -105,10 +107,49 @@ def test_the_output_cannot_overwrite_the_input(
     assert src.read_text(encoding="utf-8").strip()
 
 
-def test_sigma_and_seed_are_required(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The recorded command must carry the noise level and seed."""
+@pytest.mark.parametrize("given", [["--sigma", "1"], ["--seed", "7"]])
+def test_sigma_and_seed_are_each_required(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: list[str]
+) -> None:
+    """The recorded command must carry the noise level and the seed."""
     with pytest.raises(SystemExit):
-        _run(tmp_path, monkeypatch, [_row("UP")], "--key", KEY)
+        _run(tmp_path, monkeypatch, [_row("UP")], "--key", KEY, *given)
+
+
+@pytest.mark.parametrize("sigma", [0.5, 2.0])
+def test_the_noise_has_the_given_sigma(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sigma: float
+) -> None:
+    rows = [_row("FLAT") for _ in range(2000)]  # FLAT: the leak is 0, so values are noise
+    got = _run(tmp_path, monkeypatch, rows, "--key", KEY, "--sigma", str(sigma), "--seed", "3")
+    values = [float(r["features"][KEY]) for r in got]  # type: ignore[index]
+    assert statistics.pstdev(values) == pytest.approx(sigma, rel=0.1)
+
+
+def test_an_input_named_like_the_temp_file_is_not_touched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = tmp_path / "a.jsonl.tmp"
+    body = json.dumps(_row("UP")) + "\n"
+    src.write_text(body, encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["positive_control.py", str(src), str(tmp_path / "a.jsonl"),
+                                     "--key", KEY, "--sigma", "1", "--seed", "7"])  # fmt: skip
+    runpy.run_path(SCRIPT, run_name="__main__")
+    assert src.read_text(encoding="utf-8") == body
+    assert (tmp_path / "a.jsonl").exists()
+
+
+def test_an_existing_output_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stale output from an earlier run must not survive a refusal and be used later."""
+    out = tmp_path / "out.jsonl"
+    out.write_text("stale\n", encoding="utf-8")
+    src = tmp_path / "in.jsonl"
+    src.write_text(json.dumps(_row("UP")) + "\n", encoding="utf-8")
+    monkeypatch.setattr("sys.argv", ["positive_control.py", str(src), str(out), "--key", KEY,
+                                     "--sigma", "1", "--seed", "7"])  # fmt: skip
+    with pytest.raises(SystemExit, match="already exists"):
+        runpy.run_path(SCRIPT, run_name="__main__")
+    assert out.read_text(encoding="utf-8") == "stale\n"
 
 
 def test_v2s_settings_reproduce_v2s_output_byte_for_byte(
