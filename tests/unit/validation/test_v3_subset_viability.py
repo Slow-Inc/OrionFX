@@ -81,3 +81,18 @@ def test_one_neff_measurement_covers_both_arms_or_refuses() -> None:
     other = {"n_eff": {"1": 200, "2": 190}, "scored": {"1": 900, "2": 880}}
     with pytest.raises(ValueError, match=r"windows \['2'\]"):
         _neff()["same_rows"](same, other)
+
+
+def test_same_rows_refuses_when_only_n_eff_differs() -> None:
+    same = {"n_eff": {"1": 200, "2": 210}, "scored": {"1": 900, "2": 950}}
+    n_only = {"n_eff": {"1": 200, "2": 205}, "scored": {"1": 900, "2": 950}}
+    with pytest.raises(ValueError, match=r"windows \['2'\]"):
+        _neff()["same_rows"](same, n_only)
+
+
+def test_a_bad_distance_is_counted_and_kept_out_of_cost() -> None:
+    rows = [_row("2021-03-01T10:00:00+00:00", "UP", "10.7", [1]),
+            _row("2021-03-01T11:00:00+00:00", "UP", "0", [1])]  # fmt: skip
+    got = _summary()(rows, label="H1x12")["years"]["2021"]
+    assert got["bad_distance"] == 1 and got["labelled"] == 2
+    assert got["median_cost_d"] == pytest.approx(float(STRESSED_COST.total) / 10.7)
