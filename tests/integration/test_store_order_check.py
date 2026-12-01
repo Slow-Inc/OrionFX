@@ -5,12 +5,16 @@ pick bars by availability and by open time can disagree."""
 import runpy
 import sqlite3
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from app.core.contracts import CandleClosed
+from app.core.enums import Timeframe
 from app.core.time import utc_iso
+from app.market_data.store import CandleStore
 
 SCRIPT = str(Path(__file__).parents[2] / "scripts" / "store_order_check.py")
 T0 = datetime(2023, 1, 2, tzinfo=UTC)
@@ -106,3 +110,64 @@ def test_the_cli_refuses_a_missing_store_without_creating_it(
     with pytest.raises(SystemExit, match="no store"):
         runpy.run_path(SCRIPT, run_name="__main__")
     assert not db.exists()
+
+
+def test_bars_inserted_out_of_open_time_order_are_ordered_by_open_time(
+    conn: sqlite3.Connection,
+) -> None:
+    """The window orders by `open_time`, not by insertion (rowid) order."""
+    for i, a in [(2, 45), (0, 15), (3, 60), (1, 30)]:
+        _bar(conn, "v1", "XAUUSD", "M15", i, a)
+    assert _check()(conn, ["v1"]) == {}
+
+
+def _candle(i: int, avail_min: float) -> CandleClosed:
+    t = T0 + timedelta(minutes=15 * i)
+    c = Decimal("2000") + i
+    return CandleClosed(symbol="XAUUSD", timeframe=Timeframe.M15, open_time=t,
+                        close_time=t + timedelta(minutes=15), open=c, high=c, low=c, close=c,
+                        volume=None, available_at=T0 + timedelta(minutes=avail_min))  # fmt: skip
+
+
+@pytest.mark.parametrize(("avails", "violations"), [
+    ([15, 30, 45, 60, 75, 90], 0), ([15, 45, 45, 60, 75, 90], 1), ([15, 30, 120, 60, 75, 90], 3),
+])  # fmt: skip
+def test_zero_violations_means_both_readers_pick_the_same_bars(
+    conn: sqlite3.Connection, avails: list[float], violations: int
+) -> None:
+    """The premise v3 rests on, end to end through `CandleStore`: with 0 violations the
+    newest-by-availability and newest-by-open readers agree at every as-of and limit."""
+    store = CandleStore(conn, dataset_version="v1")
+    for i, a in reversed(list(enumerate(avails))):
+        store.save(_candle(i, a))
+    assert sum(_check()(conn, ["v1"]).values()) == violations
+    agree = all(
+        [b.open_time for b in store.bars("XAUUSD", Timeframe.M15, as_of=T0 + timedelta(minutes=m),
+                                         limit=n)]
+        == [b.open_time for b in store.newest_by_open("XAUUSD", Timeframe.M15,
+                                                      as_of=T0 + timedelta(minutes=m), limit=n)]
+        for m in range(0, 130, 5) for n in (1, 2, 3)
+    )  # fmt: skip
+    if violations == 0:
+        assert agree
+    elif avails[2] == 120:  # an inversion: the readers disagree at some as-of
+        assert not agree
+    # a tie may or may not split the readers (SQLite's order among ties is arbitrary);
+    # the check counts it either way, which is the point
+
+
+def test_the_cli_reads_a_store_whose_path_has_a_space_and_a_hash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The read-only URI is percent-encoded (`Path.as_uri`), as `storage.backup` does."""
+    from app.storage.db import connect, migrate
+
+    db = tmp_path / "my store #1.db"
+    c = connect(db)
+    migrate(c)
+    _series(c, "v1", "XAUUSD", [15, 30])
+    c.commit()
+    c.close()
+    monkeypatch.setattr("sys.argv", ["store_order_check.py", "--db", str(db), "v1"])
+    runpy.run_path(SCRIPT, run_name="__main__")
+    assert capsys.readouterr().out.splitlines()[-1] == "ordering violations: 0"

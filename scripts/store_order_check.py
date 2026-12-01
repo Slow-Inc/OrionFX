@@ -19,6 +19,7 @@ with nothing checked.
 import argparse
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 _QUERY = """
@@ -58,8 +59,9 @@ def main() -> None:
     args = p.parse_args()
     if not args.db.is_file():
         sys.exit(f"no store at {args.db}")
-    conn = sqlite3.connect(f"file:{args.db.as_posix()}?mode=ro", uri=True)
-    report = series_report(conn, args.versions)
+    # as_uri() percent-encodes spaces, '#' and '?', as `app.storage.backup` does.
+    with closing(sqlite3.connect(args.db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        report = series_report(conn, args.versions)
     missing = sorted(set(args.versions) - {v for v, _, _ in report})
     if missing:
         sys.exit(f"no bars for version {', '.join(missing)}")
