@@ -21,7 +21,7 @@ v2 ended "no edge" (`2026-11-29-m04-protocol-v2-results.md`). B0's 3-class skill
 | Arms | B0, #2–#6, reserve | **one candidate, X1, against a comparator, B0s, plus three A/A twins.** No reserve arm (§4). | v3 asks one question, so the plan leaves no room for choosing arms after results are seen. |
 | Selection | best expectancy among passing configs | **X1 is the only config that can be selected. B0s is a comparator only** (§4). | Re-testing v2's features on fewer rows is the multiple testing the proposal rules out. |
 | Early stop | B0 and #2 both `no_edge` | **X1 `no_edge`** (§4) | There is one candidate. |
-| Win rule | beat B0 by more than the A/A gap | **v2's rule with the floor from three A/A seed sets (`aa_noise_floor`, at least 0.020), G1b LB > 0, and decided by code (`wins`)** (§4) | One seed-swap draw can put the A/A gap near 0. |
+| Win rule | beat B0 by more than the A/A gap | **v2's rule with the floor from four seed sets of B0s's config, B0s and its three A/A twins (`aa_noise_floor`, at least 0.020), G1b LB > 0, and decided by code (`wins`)** (§4) | One seed-swap draw can put the A/A gap near 0. |
 | Budget | 8 | **6 counted configs. Every best-of-N and DSR input uses the cumulative N = 2 + v3's counted configs.** The plan spends 2 (B0s and X1), so N = 4. | The proposal's header. |
 | Code pin | `02abd84` | the commit after §6's steps 1–2 | The pin is taken once the code is final. |
 | Train/serve skew check (#132's checklist) | not stated in v2 and not built (`docs/agents/training-loop.md`, row 6) | **not run, stated as a gap.** No live path builds a cross-schema snapshot (§4), so there is no serving vector to compare. #132's checklist lists it, so v4 states it before any holdout opening | An earlier draft listed it as carried over, which overstated v2. |
@@ -91,7 +91,7 @@ The two outcomes:
 **Arms.** All use v2 §5's B0 trainer settings: `min_data_in_leaf` 2,000, `num_leaves` 15, `max_depth` 4, `learning_rate` 0.02, `lambda_l2` 10, 5 seeds, temperature calibration.
 1. **B0s, the comparator.**
    - It is v2's B0 config run on the subset. Its seed-free `config_hash` equals v2's B0.
-   - It is **counted anyway**, which only makes the cumulative N more conservative.
+   - It is **counted anyway**, as a manual +1, which only makes the cumulative N more conservative. Its seed-free hash equals v2's B0, so the run log (which counts per hash) would not count it; the +1 is added by hand at every claim (below).
    - **It can never be selected, ranked, claimed or taken to the holdout.** Whatever its gates say, they are reported as context.
    - v2's B0 results are not reused, because they were scored on other rows.
 2. **X1, the only candidate:** B0s plus the six cross features.
@@ -114,7 +114,7 @@ The two outcomes:
   - the comparator's seed-free hash is not `comparator_hash`, or its seeds are not B0s's pinned 1–5. A twin passed as the comparator is refused this way;
   - a twin's seed-free hash is not the comparator's, or its seeds are not its pinned set (6–10, 11–15, 16–20);
   - the inputs' `rows_sha256` values differ, or differ from `rows_sha256`. This turns §2's manual precondition into code;
-  - an input's `run` is not `v2_gates.RUN_SETTINGS`, so a `--debug` result cannot feed the floor, or the inputs' bootstrap `run.seed` values are not all v2's 132, so X1 cannot be re-evaluated on another seed;
+  - an input's `run` does not match `v2_gates.RUN_SETTINGS` on each of its keys (a real `run` also carries `seed` and `lightgbm`, as `walk_forward_verdict` checks), so a `--debug` result cannot feed the floor, or the inputs' bootstrap `run.seed` values are not all v2's 132, so X1 cannot be re-evaluated on another seed;
   - an input with ≥ 300 trades has no finite expectancy.
 
 The inputs are the committed result JSONs. The call and its numbers are posted on #132 before any outcome is stated. The outcomes:
@@ -122,13 +122,13 @@ The inputs are the committed result JSONs. The call and its numbers are posted o
 1. **`app.learning.v2_gates.no_edge(X1)` is true → stop.** The answer is "cross-market features add no edge at H1×12". This is a complete result.
 2. **Otherwise, X1 wins against B0s only if all of the following hold** on the same rows and windows:
    - X1 has ≥ 300 trades;
-   - **if B0s has ≥ 300 trades:** `claimstats.compare_to_floor(X1, B0s, floor=f, higher_is_better=True)` on proxy expectancy ($/trade) is `BETTER`, so a difference within the floor does not win. The floor is f = max(`aa_noise_floor` over the seed sets among B0s, aa, aa2 and aa3 that have ≥ 300 trades, 0.020). `aa_noise_floor` is 1.96 · √2 · the sample standard deviation of those expectancies, and it is used only when at least 2 sets qualify; otherwise f = 0.020. 0.020 is v2's measured A/A gap, so the bar is never lower than v2's. Few values give a noisy standard deviation, which is why the 0.020 minimum stays;
+   - **if B0s has ≥ 300 trades:** `claimstats.compare_to_floor(x1, b0s, floor=f, higher_is_better=True)` is `BETTER`, where x1 and b0s are the two results' `ev_proxy.expectancy` ($/trade), so a difference within the floor does not win. The floor is f = max(`aa_noise_floor` over the seed sets among B0s, aa, aa2 and aa3 (four sets, B0s included) that have ≥ 300 trades, 0.020). `aa_noise_floor` is 1.96 · √2 · the sample standard deviation of those expectancies, and it is used only when at least 2 sets qualify; otherwise f = 0.020. 0.020 is v2's measured A/A gap, so the bar is never lower than v2's. Few values give a noisy standard deviation, which is why the 0.020 minimum stays;
    - **if B0s has fewer than 300 trades, or none:** X1 needs `daily_pnl_mean.lower > 0` instead (v2 §5's fallback, in effect word for word). This is the only case without a comparison to B0s, as in v2;
    - **X1's G1b (direction-skill) lower bound > 0.**
 3. **X1 is not no-edge but does not win, or wins and fails `walk_forward_verdict`** → the outcome is "no confirmed edge". Nothing else runs under v3.
 4. **X1 wins and `walk_forward_verdict` is "pass"** → X1 is the **sole finalist, frozen as run**, with no tuning after the result. It is frozen for a v4. v3 stops with the holdout closed (below).
 
-**Cumulative N:** v2 counted 2 configs (B0 and #2). Every DSR and best-of-N input under v3 uses N = 2 + v3's counted configs, which is 4 under this plan. The run log counts per hash, so N is checked by hand at every claim.
+**Cumulative N:** v2 counted 2 configs (B0 and #2). Every DSR and best-of-N input under v3 uses N = 2 + v3's counted configs, which is 4 under this plan (B0s and X1). The run log counts per hash, so it would show v3 as 1 new config (X1), because B0s shares v2 B0's hash; N = 4 is set by hand at every claim, with B0s's manual +1 stated.
 
 **Positive control** (new, standing):
 - **When:** before the first counted run. It runs on the 2009 debug window, through the same Colab path, with the known edge injected into an `X.*` key, so the cross path itself is tested.
@@ -146,7 +146,7 @@ The inputs are the committed result JSONs. The call and its numbers are posted o
 
 ## 5. Power and the expected outcome (estimates, recomputed at hash time)
 
-**Method (estimate; v2's FLAT 49.3% and cost/d 0.095 are assumed to hold on the subset, which §6 step 5 checks):** v2's `2026-11-29-m04-protocol-v2-calc.py` functions, with the pooled n_eff scaled by the subset share: 4,346 × 0.9585 ≈ 4,166 pooled, about 2,114 direction rows, and about 217 per window.
+**Method (estimate; v2's FLAT 49.3% and cost/d 0.095 are assumed to hold on the subset, which §6 step 5 checks):** v2's `2026-11-29-m04-protocol-v2-calc.py` functions, with v2's n_eff figures scaled by the subset share 0.9585: pooled 4,346 → about 4,166; direction rows 2,206 → about 2,114; median per window 226.5 → about 217.
 - The run used `numpy` seed 141. An independent re-run agrees to within about ±0.03.
 - **Uniform scaling is an assumption.** At the hash, the measured n_eff replaces it, through a committed calc with a pinned seed and a test, as v2's has.
 
@@ -196,7 +196,7 @@ The inputs are the committed result JSONs. The call and its numbers are posted o
      - the store ordering query of step 2 returns 0 rows;
      - 0 rows mismatch;
      - `available_at − as_of` is 0 s on every row. Otherwise the join anchor changes, which is a code change that must come before the pin.
-   - **Before the pin:** `scripts/cross_subset.py` is run on the existing `5ec0aa55…` file, and the result must be `b17f0f14…` (the estimate was built by a standalone filter). The result is posted on #132.
+   - **Before the hash (step 7), on the estimate:** `scripts/cross_subset.py` is run on the existing `5ec0aa55…` file, and the result must be `b17f0f14…` (the estimate was built by a standalone filter). The result is posted on #132.
    - A "stop" before the hash means the draft is revised and the step re-run. It does not abandon v3.
    - **Expected hashes, exact:** the v2x hash is `5ec0aa55…` and the subset hash is `b17f0f14…`. **Any other hash stops the work**, whatever its cause (a fresh cross re-import, a library version, a code change).
      - Why exact: the only export-path change since `af86db5` is #226's cross reader, which picks bars by `open_time` (`newest_by_open`) instead of by `available_at`. On a store where the ordering check returns 0 rows for all three symbols, both orders pick the same bars, so the bytes cannot move. If step 2's gold-reader fix lands, the same argument covers it.
