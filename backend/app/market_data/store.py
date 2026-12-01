@@ -82,11 +82,18 @@ class CandleStore:
                        ) -> list[CandleClosed]:  # fmt: skip
         """The `limit` bars with the latest open times among those available at `as_of`,
         oldest first. Unlike `bars(limit=...)`, which takes the newest by availability, this
-        holds even when a bar became available out of open-time order (#225)."""
+        holds even when a bar became available out of open-time order (#225).
+
+        It walks the primary key back from `as_of`: every stored bar has open_time <
+        available_at (CandleClosed), so `open_time <= as_of` drops no available bar, and the
+        `+` keeps SQLite off the `available_at` index, which would sort every earlier bar on
+        each call (#141)."""
+        t = utc_iso(as_of)
         rows = self.conn.execute(
             "SELECT body FROM candles WHERE dataset_version = ? AND symbol = ?"
-            " AND timeframe = ? AND available_at <= ? ORDER BY open_time DESC LIMIT ?",
-            (self.dataset_version, symbol, timeframe.value, utc_iso(as_of), limit),
+            " AND timeframe = ? AND open_time <= ? AND +available_at <= ?"
+            " ORDER BY open_time DESC LIMIT ?",
+            (self.dataset_version, symbol, timeframe.value, t, t, limit),
         ).fetchall()
         return [CandleClosed.model_validate_json(r[0]) for r in reversed(rows)]
 
