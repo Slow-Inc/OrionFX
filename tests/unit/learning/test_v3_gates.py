@@ -368,3 +368,30 @@ def test_a_misused_call_stays_a_type_error() -> None:
 
 def test_the_pinned_seeds_are_immutable() -> None:
     assert isinstance(B0S_SEEDS, tuple) and all(isinstance(s, tuple) for s in AA_SEEDS)
+
+
+def test_stops_refuses_a_nan_expectancy_at_exactly_300_trades() -> None:
+    """The `>=` boundary in the identity check, which the floor branch would otherwise mask."""
+    cand, b0s, _ = _arms(trades=300, expectancy=math.nan, direction_lower=-0.01)
+    with pytest.raises(ValueError):
+        _stops(cand, b0s)
+
+
+def test_a_non_dict_config_is_refused_as_malformed() -> None:
+    cand, b0s, aa = _arms()
+    cand["config"] = []
+    with pytest.raises(ValueError, match="malformed"):
+        _wins(cand, b0s, aa)
+
+
+def test_an_integer_too_large_for_a_float_is_refused() -> None:
+    cand, b0s, aa = _arms()
+    aa[1]["ev_proxy"]["expectancy"] = 10**400
+    with pytest.raises(ValueError):
+        _wins(cand, b0s, aa)
+
+
+def test_a_nan_direction_x1_with_no_money_stops() -> None:
+    """NaN direction is weak, so with no economic edge `no_edge` holds: outcome 1."""
+    cand, b0s, _ = _arms(expectancy=-0.5, direction_lower=math.nan)
+    assert _stops(cand, b0s)
