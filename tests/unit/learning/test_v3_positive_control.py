@@ -41,6 +41,8 @@ def test_the_leak_goes_into_the_named_key_only(
     assert [r["features"][KEY] for r in got] == ["1.000000", "-1.000000", "0.000000",
                                                   "0.001"]  # fmt: skip
     assert all(r["features"]["M15.rsi"] == "50.0" for r in got)  # other keys untouched
+    others = [k for k in cross_keys() if k != KEY]
+    assert all(r["features"][k] == "0.002" for r in got for k in others)
     assert [r["barrier_labels"] for r in got] == [r["barrier_labels"] for r in rows]
 
 
@@ -122,7 +124,7 @@ def test_the_noise_has_the_given_sigma(
 ) -> None:
     rows = [_row("FLAT") for _ in range(2000)]  # FLAT: the leak is 0, so values are noise
     got = _run(tmp_path, monkeypatch, rows, "--key", KEY, "--sigma", str(sigma), "--seed", "3")
-    values = [float(r["features"][KEY]) for r in got]  # type: ignore[index]
+    values = [float(r["features"][KEY]) for r in got]
     assert statistics.pstdev(values) == pytest.approx(sigma, rel=0.1)
 
 
@@ -169,3 +171,15 @@ def test_v2s_settings_reproduce_v2s_output_byte_for_byte(
                                      *v2_settings])  # fmt: skip
     runpy.run_path(SCRIPT, run_name="__main__")
     assert (tmp_path / "v2").read_bytes() == (tmp_path / "v3").read_bytes()
+
+
+def test_a_row_missing_another_cross_feature_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The subset check covers every cross feature, not only the injected key; the refusal
+    leaves no temp file behind."""
+    row = _row("UP")
+    row["features"]["X.EURUSD.M15.log_return"] = None
+    with pytest.raises(SystemExit, match="not the same-rows subset"):
+        _run(tmp_path, monkeypatch, [row], "--key", KEY, "--sigma", "1", "--seed", "7")
+    assert not list(tmp_path.glob("*.tmp"))
