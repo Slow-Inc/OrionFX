@@ -123,7 +123,8 @@ def test_a_file_without_the_label_key_is_refused() -> None:
 
 
 def test_cost_d_is_v2s_decimal_definition() -> None:
-    """`cost_over_atr(STRESSED_COST, d / TARGET_ATR)` is v2's cost/d, computed in Decimal."""
+    """Pins the value to v2's `cost_over_atr` (an equivalence check: at TARGET_ATR = 1 the
+    old float formula gave the same number, so this guards against drift, not a past bug)."""
     from decimal import Decimal
 
     from app.core.bet import TARGET_ATR, cost_over_atr
@@ -131,3 +132,9 @@ def test_cost_d_is_v2s_decimal_definition() -> None:
     got = _summary()(ROWS, label="H1x12")["years"]["2022"]["median_cost_d"]
     v2 = [cost_over_atr(STRESSED_COST, Decimal(d) / TARGET_ATR) for d in ("5.35", "10.7")]
     assert got == pytest.approx(float((v2[0] + v2[1]) / 2))  # the median of two labels
+
+
+def test_a_row_without_barrier_labels_is_refused_cleanly() -> None:
+    with pytest.raises(ValueError, match="H1x12"):
+        _summary()([{"as_of": "2021-01-04T10:00:00+00:00", "split": "development",
+                     "folds": {"train": [], "test": [1]}}], label="H1x12")  # fmt: skip

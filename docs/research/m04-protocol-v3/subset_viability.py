@@ -49,7 +49,7 @@ def _stats(rows: list[dict[str, Any]], label: str) -> dict[str, Any]:
     n = len(labs)
     count = Counter(lab["outcome"] for lab in labs)
     dists = [Decimal(lab["distance"]) for lab in labs]
-    # v2's definition in Decimal: cost_over_atr takes ATR units, and d = TARGET_ATR x that
+    # v2's definition in Decimal: cost_over_atr(cost, d / TARGET_ATR) = cost.total / d
     costs = [float(cost_over_atr(STRESSED_COST, d / TARGET_ATR)) for d in dists if d > 0]
     return {
         "rows": len(rows),
@@ -63,7 +63,7 @@ def _stats(rows: list[dict[str, Any]], label: str) -> dict[str, Any]:
 
 
 def summarise(rows: list[dict[str, Any]], *, label: str) -> dict[str, Any]:
-    if rows and not any(label in r["barrier_labels"] for r in rows):
+    if rows and not any(label in (r.get("barrier_labels") or {}) for r in rows):
         raise ValueError(f"no row carries the {label} label: a wrong-horizon export?")
     dev = [r for r in rows if r.get("split") == "development"]
     years: dict[str, list[dict[str, Any]]] = {}
