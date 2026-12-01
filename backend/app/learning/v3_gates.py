@@ -62,8 +62,10 @@ TWINS = {"aa": (6, 7, 8, 9, 10), "aa2": (11, 12, 13, 14, 15), "aa3": (16, 17, 18
 AA_SEEDS = tuple(TWINS.values())
 AA_NAMES = tuple(TWINS)
 LIGHTGBM_VERSION = "4.7.0"
-"""The LightGBM every input must record in `run.lightgbm`: the version `uv.lock` pins. It is
-the one unpinned dependency that changes results, so the decision refuses any other."""
+"""The LightGBM every input must record in `run.lightgbm`: the version `uv.lock` pins. The
+result JSON records only LightGBM's version, so it is the dependency checked here; numpy and
+the rest of the numeric stack are fixed by `uv.lock` and the run's clean worktree, not by
+this check."""
 RUN_SEED = 132
 """The bootstrap seed every input must use (v2's runs), so no input is re-drawn."""
 _HEX64 = re.compile(r"[0-9a-f]{64}")

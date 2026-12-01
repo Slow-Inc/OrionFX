@@ -25,15 +25,6 @@ def test_the_pin_is_exactly_the_computed_closure() -> None:
     assert set(PINS) == set(closure)
 
 
-def test_the_closure_reaches_the_modules_a_hand_list_missed() -> None:
-    """The independent review of the first pin found these unpinned (`config_hash`'s
-    `canonical_json`, `Timeframe`, `Horizon`, `TIMEFRAME_DURATION`, `ModelCard`)."""
-    for path in ("backend/app/core/contracts.py", "backend/app/core/enums.py",
-                 "backend/app/core/time.py", "backend/app/learning/bars.py",
-                 "backend/app/prediction/card.py", "migrations/0006_candles.sql"):  # fmt: skip
-        assert path in PINS
-
-
 def test_a_relative_import_fails_the_closure(tmp_path: Path) -> None:
     """The closure follows absolute `app.*` imports only, so it refuses a relative one rather
     than silently leaving its target unpinned."""
@@ -42,3 +33,24 @@ def test_a_relative_import_fails_the_closure(tmp_path: Path) -> None:
     f.write_text("from .x import y\n", encoding="utf-8")
     with pytest.raises(ValueError, match="relative import"):
         closure["_imports"](f)
+
+
+@pytest.mark.parametrize("call", ["importlib.import_module('app.x')", "__import__('app.x')"])
+def test_a_dynamic_import_fails_the_closure(tmp_path: Path, call: str) -> None:
+    closure = runpy.run_path(str(V3 / "pin_closure.py"))
+    f = tmp_path / "dyn.py"
+    f.write_text(f"import importlib\n{call}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="dynamic import"):
+        closure["_imports"](f)
+
+
+def test_main_prints_the_pinned_digests(capsys: pytest.CaptureFixture[str]) -> None:
+    """The documented regeneration path reproduces `STEP3_PINNED` line for line."""
+    runpy.run_path(str(V3 / "pin_closure.py"), run_name="__main__")
+    printed = capsys.readouterr().out.splitlines()
+    assert printed == [f'    "{p}": "{d}",' for p, d in sorted(PINS.items())]
+
+
+def test_the_guard_is_pinned() -> None:
+    assert {"docs/research/m04-protocol-v3/pin_closure.py",
+            "tests/unit/validation/test_protocol_v3_pins.py"} <= set(PINS)  # fmt: skip

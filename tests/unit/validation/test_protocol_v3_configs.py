@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from app.learning.trainer import LightGBMConfig
-from app.learning.v3_gates import B0S_SEEDS, TWINS, seed_free_hash, stops, wins
+from app.learning.v3_gates import B0S_SEEDS, LIGHTGBM_VERSION, TWINS, seed_free_hash, stops, wins
 from app.prediction.adapters.lightgbm_native import config_hash
 from app.prediction.cross_market import cross_keys
 
@@ -34,7 +34,7 @@ def _result(config: dict[str, Any], expectancy: float, direction: float) -> dict
             "seed": 132,
             "resamples": 10000,
             "floor_resamples": 1000,
-            "lightgbm": "4.7.0",
+            "lightgbm": LIGHTGBM_VERSION,
         },
         "direction_skill": {"lower": direction},
         "ev_proxy": {"trades": 1000, "expectancy": expectancy, "daily_pnl_mean": {"lower": -1.0}},

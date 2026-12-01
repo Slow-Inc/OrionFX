@@ -4,8 +4,11 @@
 - the entry points a counted v3 run, its export or its decision executes (`ENTRIES`);
 - the transitive closure of every in-repo `app.*` module they import, at any depth and
   anywhere in a file (function-level imports included), with each package's `__init__.py`.
-  A relative import raises, since it is not followed: the pin fails closed;
-- the committed configs (`CONFIGS`) and every migration, since `migrate` builds the store.
+  The scan is static, so a relative import or a dynamic one (`importlib.import_module`,
+  `__import__`) raises rather than escaping the pin: the pin fails closed. The entry
+  points themselves are listed by hand (`ENTRIES`);
+- the committed configs (`CONFIGS`), every migration (since `migrate` builds the store),
+  and the guard itself (`GUARDS`).
 
 `tests/unit/validation/test_protocol_v3_pins.py` asserts `set(STEP3_PINNED) ==
 set(pinned_paths())`, so an import added later to a pinned path fails CI until the pin is
@@ -31,8 +34,10 @@ ENTRIES = (
     "backend/app/learning/v3_gates.py",
 )
 CONFIGS = tuple(V3 + n for n in ("b0s.json", "x1.json", "x1_debug.json", "aa.json",
-                                 "aa2.json", "aa3.json", "pin_closure.py"))  # fmt: skip
-"""The configs, and this file itself, so the rule that computes the pin is pinned too."""
+                                 "aa2.json", "aa3.json"))  # fmt: skip
+GUARDS = (V3 + "pin_closure.py", "tests/unit/validation/test_protocol_v3_pins.py")
+"""The rule that computes the pin and the test that enforces it, pinned too, so weakening
+the guard after the pin is itself caught."""
 
 
 def _module_file(dotted: str) -> Path | None:
@@ -58,6 +63,10 @@ def _imports(path: Path) -> set[Path]:
                 raise ValueError(f"relative import in {path}: use an absolute app.* import")
             if node.module:
                 names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute | ast.Name)
+                and (node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id)
+                in ("import_module", "__import__")):  # fmt: skip
+            raise ValueError(f"dynamic import in {path}: the static closure cannot follow it")
         for name in names:
             if name != "app" and not name.startswith("app."):
                 continue
@@ -80,7 +89,7 @@ def pinned_paths() -> list[str]:
         todo.extend(_imports(f) - seen)
     migrations = sorted((ROOT / "migrations").glob("*.sql"))
     files = {p.relative_to(ROOT).as_posix() for p in (*seen, *migrations)}
-    return sorted(files | set(CONFIGS))
+    return sorted(files | set(CONFIGS) | set(GUARDS))
 
 
 def main() -> None:

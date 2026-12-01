@@ -37,7 +37,7 @@ STEP3_PINNED = {
     "backend/app/learning/moves.py": "b7c35ad91b6f7beb773d82e69c8acbc5caee765f26d48fdc43071a14fd90ec85",
     "backend/app/learning/trainer.py": "c245bee346b848e87e8340036ab8b450363f8bc0de45d01d95adbdc4076c73fe",
     "backend/app/learning/v2_gates.py": "2bd6fbbc1150e82d50bed297c322bc0620e0ff570d0a32fd2aae67dfa6a5245e",
-    "backend/app/learning/v3_gates.py": "cf233634d4fdc3b1b5bbd1d71c554d5cb528be7598bdecbf79b3689c7fcfc8ab",
+    "backend/app/learning/v3_gates.py": "e74904247c62b06c1b38d7329beb0200bcd8ae565711482501c4c1e9cbf6ef90",
     "backend/app/learning/walkforward.py": "de02e1d919185abec75152c4d20a88051b8f86f70f54a0aa78a039ebb6debd85",
     "backend/app/market_data/__init__.py": "40e944e7a8065c29635e2daa1e46200a19ab1852d42cb6ef0f22b839d5d1d0aa",
     "backend/app/market_data/_http.py": "3085295f370de97049b53dc44a54554bfbe24994f419b4b6fc56594d65f1314b",
@@ -78,7 +78,7 @@ STEP3_PINNED = {
     "docs/research/m04-protocol-v3/aa2.json": "f40e1a1c7539dc1413e1526436c549c373dfb63d526a638dec340528a7ca2d27",
     "docs/research/m04-protocol-v3/aa3.json": "79a25b5325bec1f8b2c7b0cea25e9aff1b472be1f3c4fcca848c372b8c8f68de",
     "docs/research/m04-protocol-v3/b0s.json": "b11b0d640f2db0157fe65f325571a8a07454aa37e0267597fbb2667b9400229f",
-    "docs/research/m04-protocol-v3/pin_closure.py": "f6caea22fb6d3311a9c3ab342ce2cb420fa909a34b4ce2e0e2ef47112cfe3109",
+    "docs/research/m04-protocol-v3/pin_closure.py": "59736af47c1750ca69846dbdbbef752c16b7ecbe7d69cbaff465180057bcb6c9",
     "docs/research/m04-protocol-v3/positive_control.py": "68eba42a5738c462b232ea2acea136ad1f1b410fb191bee316b54a867922c951",
     "docs/research/m04-protocol-v3/x1.json": "72c185e095c3e58658e0c97d654df39865ecb3ec8bb9ca39fbe1821f524adb8e",
     "docs/research/m04-protocol-v3/x1_debug.json": "84671ee766c330c17949c7392b589533b4ec2352697c8e6b11d1852b9826a91c",
@@ -105,4 +105,5 @@ STEP3_PINNED = {
     "scripts/store_order_check.py": "e9f2cbe1bddafd366bb6cfaf909998407ee89883bdb14299ba63abdbf93937f1",
     "scripts/viability.py": "fa2a65e7418f77c5f6dcb8782af076b18f1fb8a460fc1bc3c0921a0217112359",
     "scripts/walkforward.py": "c21c62be6d1e0fdc556ebd0bcd0b7b3f9e8b770de3f9c690d004efc64b338178",
+    "tests/unit/validation/test_protocol_v3_pins.py": "b5b8c3c571ed3138995aa05b737b0dbfe7fe196149d8006a00894e2351879ebd",
 }
