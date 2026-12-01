@@ -13,7 +13,7 @@
 - #217 closed with the real export: v1 still `e8cc4ed4…`, 0 mismatched rows, a 0 s anchor, subset 95.85%. Fold 20 is thinned by HistData's 2023 gap;
 - #227: the v3 draft, unhashed.
 
-**Not shipped:** any counted v3 run. It waits on the owner's acknowledgement of option A on #132 and on the draft's §6 steps.
+**Not shipped:** any counted v3 run. Option A was adopted on 2026-12-01 under the owner's delegation (#132 comment 7299610210, agent-written); counted runs wait on the draft's §6 steps and the hash.
 
 **Evidence:** #217 comment 7279874167; #132 comment 7281424067; #225 comment 7280696125.
 

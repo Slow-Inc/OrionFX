@@ -1,7 +1,7 @@
 # M04 training protocol v3 (DRAFT, unhashed): the cross-market arm at H1×12
 
 - **Status:** DRAFT (2026-11-30). **Not hashed. Nothing counted has run, and nothing counted runs until all three of these hold:**
-  1. the owner affirmatively acknowledges option A on #132 (`2026-11-29-m04-v3-proposal.md` §1). Silence is not consent;
+  1. option A (`2026-11-29-m04-v3-proposal.md` §1) is adopted on #132. **Met 2026-12-01:** the owner delegated the decision in chat ("ถาม advisor สิ ถามผมทำไม"), and the agent and the advisor chose A. The record is agent-written and quotes the delegation (https://github.com/Slow-Inc/OrionFX/issues/132#issuecomment-7299610210); it is not the owner's own acknowledgement;
   2. the pre-hash steps in §6 are done and posted on #132;
   3. the hashed record exists.
 - **Every number from data in this draft is an estimate.** It comes from an export at main `af86db5`, before #226 (#217, https://github.com/Slow-Inc/OrionFX/issues/217#issuecomment-7279874167). v3's counted data is exported again at its pinned commit (§6). No model has been trained on 2010–2023 for v3.
@@ -21,7 +21,7 @@ v2 ended "no edge" (`2026-11-29-m04-protocol-v2-results.md`). B0's 3-class skill
 | Arms | B0, #2–#6, reserve | **one candidate, X1, against a comparator, B0s, plus the A/A twin.** No reserve arm (§4). | v3 asks one question, so the plan leaves no room for choosing arms after results are seen. |
 | Selection | best expectancy among passing configs | **X1 is the only config that can be selected. B0s is a comparator only** (§4). | Re-testing v2's features on fewer rows is the multiple testing the proposal rules out. |
 | Early stop | B0 and #2 both `no_edge` | **X1 `no_edge`** (§4) | There is one candidate. |
-| Win rule | beat B0 by more than the A/A gap | **v2's rule, a floor on the A/A gap, and G1b LB > 0** (§4) | One seed-swap draw can put the A/A gap near 0. |
+| Win rule | beat B0 by more than the A/A gap | **v2's rule with the floor from three A/A seed sets (`aa_noise_floor`, at least 0.020), G1b LB > 0, and decided by code (`wins`)** (§4) | One seed-swap draw can put the A/A gap near 0. |
 | Budget | 8 | **6 counted configs. Every best-of-N and DSR input uses the cumulative N = 2 + v3's counted configs.** The plan spends 2 (B0s and X1), so N = 4. | The proposal's header. |
 | Code pin | `02abd84` | the commit after §6's steps 1–2 | The pin is taken once the code is final. |
 
@@ -31,7 +31,7 @@ v2 ended "no edge" (`2026-11-29-m04-protocol-v2-results.md`). B0's 3-class skill
 - every gate in v2 §4, including the thin rule and the zero-trade, refusal and leak rules;
 - the estimator settings (`--resamples 10000 --floor-resamples 1000`; anything else is not counted);
 - the stressed cost;
-- #132's mandatory checks: train/serve skew, independent recomputation and retention;
+- #132's mandatory checks: independent recomputation and retention. **The train/serve skew check is n/a in v3:** it is not built (`docs/agents/training-loop.md`, row 6), and no live path builds a cross-schema snapshot (§4). It returns with the v4 tier;
 - the holdout-opening conditions in v2 §6.
 
 Each binds v3 as written in v2. `app.learning.v2_gates` stays the code that applies them.
@@ -62,7 +62,7 @@ Each would be its own version, with its own viability run.
   - row by row, v1 and v2x are equal as parsed JSON (every other field, `dataset_version` included) once the six `X.*` keys are removed from v2x's `features` and the `feature_schema` field is set aside (the two exports differ there by design). Checked on all 315,615 rows, with 0 mismatches;
   - the v2x export is `5ec0aa55c24c851bdaf7bd7f479c2df272feda42d9bd7edd348d53b236eb3630`.
 - **The same-rows subset** (`scripts/cross_subset.py`):
-  - it keeps, byte for byte and in order, the rows on which all six cross features are present, and refuses any non-v2 row;
+  - it keeps each line's content unchanged and in order, for the rows on which all six cross features are present, and refuses any non-v2 row. It splits and re-joins on line ends, so it is byte-identical for the export's `\n`-terminated lines only;
   - both arms run on this file. With no `--dataset-ref`, their `dataset_ref` is its sha256 (`scripts/walkforward.py`, #225 item 3);
   - **the subset's sha256, recorded at the hash, is the counted data.** Every counted result's `rows_sha256` must equal it before the run is recorded. As in v2, this is a manual precondition;
   - **estimate:** 302,510 of 315,615 rows (95.85%), `b17f0f1466698e5014a637b20aa9b162a21c1fdb0d7c69ab20df045b03fb7f73`. It was built with a standalone filter using the same rule, because `scripts/cross_subset.py` postdates `af86db5`.
@@ -76,7 +76,7 @@ Each would be its own version, with its own viability run.
 
 The rule is v2's, applied to the subset's rows (declaration 2, item 2):
 - A window is not covered when its thinned count is below `THIN_SHARE` = 0.5 of the median over the scored windows that are not data-refused.
-- The n_eff is re-measured on the subset, for each arm's feature set (§6).
+- The n_eff is re-measured on the subset (§6). One measurement covers both arms: every subset row has all six cross features, so X1 keeps exactly the rows B0s keeps, and their thin sets are the same.
 
 The two outcomes:
 - **If window `"19"` is thin (expected):** it is not covered, as in v2. G1a's sign test runs on the covered windows, with k_F recomputed (19 covered → 14). The pooled statistics still include it.
@@ -92,15 +92,20 @@ The two outcomes:
    - **It can never be selected, ranked, claimed or taken to the holdout.** Whatever its gates say, they are reported as context.
    - v2's B0 results are not reused, because they were scored on other rows.
 2. **X1, the only candidate:** B0s plus the six cross features.
-3. **The A/A twin of B0s** (seeds 6–10). It is logged `aa`, and it is not counted.
+3. **Three A/A twins of B0s:** `aa` (seeds 6–10), `aa2` (seeds 11–15) and `aa3` (seeds 16–20). Each is B0s's config with other seeds, so each is logged `aa` and none is counted.
 
-**The configs are files.** `b0s.json`, `x1.json` and `aa.json` (the exact feature order and seeds) are committed under `docs/research/m04-protocol-v3/` and pinned by sha256 in the record before any run. **No reserve arm runs under v3.** The 4 unused budget slots stay unused, and any other arm needs a new version.
+**The configs are files.** `b0s.json`, `x1.json`, `aa.json`, `aa2.json` and `aa3.json` (the exact feature order and seeds) will be committed under `docs/research/m04-protocol-v3/` in §6 step 3, and pinned by sha256 in the record before any run. **No reserve arm runs under v3.** The 4 unused budget slots stay unused, and any other arm needs a new version.
 
-**Outcomes of X1, in order.** Outcomes 1 and 4 are decided by code (`app.learning.v2_gates.no_edge` and `walk_forward_verdict`). **The win rule in outcome 2 and B0s's exclusion are manual preconditions,** as v2's export hash was. They are computed from the committed result JSONs and posted on #132 with the numbers before any outcome is stated. A pure `wins(candidate, comparator, aa)` with a test may replace them in §6 step 1, before the pin:
+**Outcomes of X1, in order.** Every outcome is decided by code:
+- outcomes 1 and 4 by `app.learning.v2_gates.no_edge` and `walk_forward_verdict`;
+- outcome 2 by a pure `wins(candidate, comparator, aa_values)` in a new `app/learning/v3_gates.py`. It is written test-first in §6 step 1 and pinned in step 3. It takes X1 as its only candidate, so B0s cannot be selected through it.
+
+The inputs are the committed result JSONs. The call and its numbers are posted on #132 before any outcome is stated. The outcomes:
+
 1. **`app.learning.v2_gates.no_edge(X1)` is true → stop.** The answer is "cross-market features add no edge at H1×12". This is a complete result.
 2. **Otherwise, X1 wins against B0s only if all of the following hold** on the same rows and windows:
    - X1 has ≥ 300 trades;
-   - **if B0s has ≥ 300 trades:** X1's proxy expectancy beats B0s's by more than **max(|B0s − A/A|, 0.020)** in $/trade. 0.020 is v2's measured A/A gap, so the bar is never lower than v2's;
+   - **if B0s has ≥ 300 trades:** X1's proxy expectancy beats B0s's by more than **max(`aa_noise_floor`([B0s, aa, aa2, aa3]), 0.020)** in $/trade. `app.validation.claimstats.aa_noise_floor` is 1.96 · √2 · the standard deviation of the four seed sets' expectancies. 0.020 is v2's measured A/A gap, so the bar is never lower than v2's;
    - **if B0s has fewer than 300 trades, or none:** X1's `daily_pnl_mean.lower > 0` (v2 §5's fallback, word for word in effect);
    - **X1's G1b (direction-skill) lower bound > 0.**
 3. **X1 is not no-edge but does not win, or wins and fails `walk_forward_verdict`** → the outcome is "no confirmed edge". Nothing else runs under v3.
@@ -117,7 +122,8 @@ The two outcomes:
 **What a claim can reach under v3, stated now:**
 - Opening the holdout needs G3, the system tier (v2 §6). The system tier cannot serve a cross-schema model (`m04.transforms.v2`). The adapter accepts that schema, but the live path builds only `m04.transforms.v1` snapshots, so the engine's `predict` refuses it (`snapshot_problem`). No live path calls `cross_snapshot`.
 - **So the best possible v3 outcome is "walk-forward pass, holdout closed".** **v3 stops there.** A cross-aware system tier would change pinned files (as v2's G3 support did), so it is not an allowed change under v3. Opening the holdout for X1 is a **v4**, which carries X1 frozen as run and adds the tier as its stated change. None is planned before #17.
-- Under that v4, **holdout cross data is imported only by the recorded opening step**, never before. The holdout is then filtered to the same subset rule. That shrinks §5's trade estimate by the holdout's own drop rate, which is unknown until opening.
+- Under that v4, **holdout cross data is imported only by the recorded opening step**, never before. The holdout is then filtered to the same subset rule, which shrinks the trade count by the holdout's own drop rate.
+- **v4's power check cannot read that rate, so it is sized without it.** Proposed for v4, stated now: the holdout's trade estimate is cut by the highest drop rate measured on scored test folds 1–19 at the v3 hash (estimate 3.9%). Fold 20's 61.9% is excluded because it comes from HistData's real 2023 gap. The rate measured at opening is reported. It cannot pass a power check after the fact, and a shortfall is reported as a v4 limit.
 
 ## 5. Power and the expected outcome (estimates, recomputed at hash time)
 
@@ -150,18 +156,20 @@ The two outcomes:
 1. **Finish #225:**
    - item 10, the doc nits;
    - item 11, the superseding note, which is §7 here;
-   - **`cross_coverage.py` reports None counts per key,** not only per symbol.
+   - **`cross_coverage.py` reports None counts per key,** not only per symbol;
+   - **`wins` in `app/learning/v3_gates.py`, test-first** (§4);
+   - **the positive control's injection script takes the target key as a parameter.** It is a copy of `m04-v2-runs/positive_control.py` under `docs/research/m04-protocol-v3/`, because v2's run folder stays frozen.
 2. **Gold reader:**
    - Gold's `transform_from_store`, and the other `bars(limit=…)` readers, still select by `available_at` (the review of #226).
-   - **Deferral proposed, with its reason posted on #225 before the pin.** A fresh import has no late backfill, so ties should not arise. **That is checked, not assumed:** step 4 adds a store query that must return 0 rows for (symbol, timeframe) pairs where a bar with a later `open_time` has an earlier `available_at` than a bar before it, or ties the newest bar's `available_at`. If it does not return 0, the fix lands before the pin. Step 4's v1-hash check also stops the work if gold bytes change.
+   - **Deferral proposed, with its reason posted on #225 before the pin.** A fresh import has no late backfill, so ties should not arise. **That is checked, not assumed:** this step commits a store check (`scripts/store_order_check.py`, test-first), which is pinned in step 3 and run in step 4. It must return 0 rows for (symbol, timeframe) pairs where a bar with a later `open_time` has an earlier `available_at` than a bar before it, or ties the newest bar's `available_at`. If it does not return 0 in step 4, the work stops, the reader fix lands, and the pin is taken again. Step 4's v1-hash check also stops the work if gold bytes change.
    - If the deferral is not accepted on review, the fix lands here, before the pin. Step 4 then re-checks the v1 hash.
 3. **Pin the code base at main after steps 1–2.** The record (`docs/research/m04-protocol-v3/build.py`, as in v2) pins the sha256 of each of these repo paths:
-   - `backend/app/learning/`: `export.py`, `labels.py`, `trainer.py`, `walkforward.py`, `v2_gates.py`, `evaluation.py`;
+   - `backend/app/learning/`: `export.py`, `labels.py`, `trainer.py`, `walkforward.py`, `v2_gates.py`, `v3_gates.py`, `evaluation.py`;
    - `backend/app/prediction/`: `adapters/lightgbm_native.py`, `transforms.py`, `cross_market.py`;
    - `backend/app/market_data/`: `store.py`, `histdata.py`, `sources.py`;
    - `backend/app/core/bet.py` (the cost constants) and `backend/app/validation/claimstats.py`;
-   - `scripts/`: `walkforward.py`, `cross_subset.py`, `cross_coverage.py`, `histdata_import.py`;
-   - `docs/research/m04-protocol-v3/`: `measure_neff.py` (copied from v2's folder; changed only if the subset needs it), `b0s.json`, `x1.json`, `aa.json`, and the calc with its pinned seed;
+   - `scripts/`: `walkforward.py`, `cross_subset.py`, `cross_coverage.py`, `histdata_import.py`, `store_order_check.py`;
+   - `docs/research/m04-protocol-v3/`: `measure_neff.py` (copied from v2's folder; changed only if the subset needs it), `positive_control.py`, `b0s.json`, `x1.json`, `aa.json`, `aa2.json`, `aa3.json`, and the calc with its pinned seed;
    - this document, **in its final form.** `build.py` runs at step 7, after §5 has been recomputed from steps 5–6, so the pin is never stale. A change to this document after step 7 is a new version.
 4. **Re-export at the pin, on a fresh VM.**
    - **Each of these checks must hold. If any one fails, work stops and nothing is hashed** (declaration 2, item 5):
@@ -169,16 +177,16 @@ The two outcomes:
      - the store ordering query of step 2 returns 0 rows;
      - 0 rows mismatch;
      - `available_at − as_of` is 0 s on every row. Otherwise the join anchor changes, which is a code change that must come before the pin.
-   - **Expected:** the v2x hash is `5ec0aa55…` and the subset hash is `b17f0f14…`.
-     - A different hash with the three checks still passing is expected to come from code merged since `af86db5` (#226). It could also come from the fresh re-import of the cross symbols or a library version change, and the v1 check covers gold bytes only.
-     - It is declared on #132 with the diff that explains it before the hash.
-     - An unexplained difference stops the work.
+   - **Expected hashes, conditional:**
+     - **If no code that writes export bytes changed since `af86db5`,** the v2x hash is `5ec0aa55…` and the subset hash is `b17f0f14…`. Any other hash stops the work.
+     - **If such code changed** (#226 changed the cross reader), the change is declared on #132 with its diff **before** the re-export, together with the fields it can move. A different hash is then accepted only if every differing row differs in those fields alone, checked row by row against the `af86db5` estimate.
+     - A difference outside the declared fields stops the work, whatever its cause (a fresh cross re-import, a library version). The v1 check covers gold bytes only.
    - Then report coverage with None counts per key, build the subset with `scripts/cross_subset.py`, and record its sha256 as the counted data.
 5. **Viability on the subset (model-free), then n_eff.**
    - The subset is not a uniform sample (§2), so §5's figures, which assume v2's shares, are re-derived.
    - On the subset's rows, per year and over the scored windows: the label shares (UP/DOWN/FLAT), the direction-row share, and the median stressed cost/d, by the v2 viability path (`app.validation.viability`).
    - **These are reported, not gated, and no rule moves on them.** The break-even hit of v2 §6 and §5's powers are recomputed from them.
-   - Then measure n_eff on the subset for B0s's and X1's feature sets, record the thin windows, and recompute §5 from the measured values.
+   - Then measure n_eff on the subset once (it covers both arms, §3), record the thin windows, and recompute §5 from the measured values.
 6. **Run the positive control** (§4).
 7. **Hash.** First an independent review of the final draft. The hash is then posted on #132, in the research index and in the run log.
 
