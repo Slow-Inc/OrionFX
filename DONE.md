@@ -13,7 +13,7 @@
 - #217 closed with the real export: v1 still `e8cc4ed4…`, 0 mismatched rows, a 0 s anchor, subset 95.85%. the subset drops 61.9% of test fold 20 (HistData's 2023 gap), and whether that window is thin is measured in the draft's §6;
 - #227: the v3 draft, unhashed.
 
-**Not shipped:** any counted v3 run. Option A was adopted on 2026-12-01 under the owner's delegation (#132 comment 7299610210, agent-written); counted runs wait on the draft's §6 steps and the hash.
+**Not shipped:** any counted v3 run. The agent and the advisor chose option A on 2026-12-01 after the owner referred the question to the advisor (#132 comment 7299610210, agent-written). The owner-acknowledgement precondition stays open, and is decided before the hash. Counted runs also wait on the draft's §6 steps.
 
 **Evidence:** #217 comment 7279874167; #132 comment 7281424067; #225 comment 7280696125.
 

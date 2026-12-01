@@ -1,7 +1,7 @@
 # M04 training protocol v3 (DRAFT, unhashed): the cross-market arm at H1×12
 
 - **Status:** DRAFT (2026-11-30). **Not hashed. Nothing counted has run, and nothing counted runs until all three of these hold:**
-  1. option A (`2026-11-29-m04-v3-proposal.md` §1) is adopted on #132. **Met 2026-12-01:** the owner delegated the decision in chat ("ถาม advisor สิ ถามผมทำไม"), and the agent and the advisor chose A. The record is agent-written and quotes the delegation (https://github.com/Slow-Inc/OrionFX/issues/132#issuecomment-7299610210); it is not the owner's own acknowledgement;
+  1. the owner affirmatively acknowledges option A on #132 (`2026-11-29-m04-v3-proposal.md` §1). Silence is not consent. **Status, 2026-12-01: open.** Asked on #132, the owner referred the question to the advisor in chat ("ถาม advisor สิ ถามผมทำไม"). The agent and the advisor chose A, recorded agent-written on #132 (comment 7299610210). That record is not the owner's acknowledgement, and whether the referral satisfies this precondition is decided once, before the hash (§6 step 7), with ADR 0002 (#184) in view;
   2. the pre-hash steps in §6 are done and posted on #132;
   3. the hashed record exists.
 - **Every number from data in this draft is an estimate.** It comes from an export at main `af86db5`, before #226 (#217, https://github.com/Slow-Inc/OrionFX/issues/217#issuecomment-7279874167). v3's counted data is exported again at its pinned commit (§6). No model has been trained on 2010–2023 for v3.
@@ -21,13 +21,12 @@ v2 ended "no edge" (`2026-11-29-m04-protocol-v2-results.md`). B0's 3-class skill
 | Arms | B0, #2–#6, reserve | **one candidate, X1, against a comparator, B0s, plus three A/A twins.** No reserve arm (§4). | v3 asks one question, so the plan leaves no room for choosing arms after results are seen. |
 | Selection | best expectancy among passing configs | **X1 is the only config that can be selected. B0s is a comparator only** (§4). | Re-testing v2's features on fewer rows is the multiple testing the proposal rules out. |
 | Early stop | B0 and #2 both `no_edge` | **X1 `no_edge`** (§4) | There is one candidate. |
-| Win rule | beat B0 by more than the A/A gap | **v2's rule with the floor from four seed sets of B0s's config, B0s and its three A/A twins (`aa_noise_floor`, at least 0.020), G1b LB > 0, and decided by code (`wins`)** (§4) | One seed-swap draw can put the A/A gap near 0. |
+| Win rule | beat B0 by more than the A/A gap | **v2's rule with the floor from four seed sets of B0s's config, B0s and its three A/A twins (`aa_noise_floor`, at least 0.020), G1b LB > 0, decided by the pinned `v3_gates.wins`** (§4) | One seed-swap draw can put the A/A gap near 0. |
 | Budget | 8 | **6 counted configs. Every best-of-N and DSR input uses the cumulative N = 2 + v3's counted configs.** The plan spends 2 (B0s and X1), so N = 4. | The proposal's header. |
 | Code pin | `02abd84` | the commit after §6's steps 1–2 | The pin is taken once the code is final. |
 | Train/serve skew check (#132's checklist) | not stated in v2 and not built (`docs/agents/training-loop.md`, row 6) | **not run, stated as a gap.** No live path builds a cross-schema snapshot (§4), so there is no serving vector to compare. #132's checklist lists it, so v4 states it before any holdout opening | An earlier draft listed it as carried over, which overstated v2. |
 | Independent recomputation (#132's checklist) | not stated in v2 | **not run, stated as a gap.** `recompute.recheck` needs per-prediction outputs, and the walk-forward result JSON holds none | Same overstatement as above. |
 | Retention against the previous version (#132's checklist) | not stated in v2 | **not run, stated as a gap.** It is not built (`training-loop.md`, "[planned]"), and no previous model exists to retain against | Same. |
-| Option A precondition | "the owner affirmatively acknowledges option A" (this draft, before 2026-12-01) | **adopted under the owner's delegation, recorded agent-written on #132** (header) | The owner delegated the decision in chat. The wording was changed before the hash and says so here. |
 
 **Everything else is carried over unchanged:**
 - the label (`m07.labels.tb.v2.k550`, H1×12, d = 5.5·ATR_M15) and the decision points;
@@ -91,7 +90,7 @@ The two outcomes:
 **Arms.** All use v2 §5's B0 trainer settings: `min_data_in_leaf` 2,000, `num_leaves` 15, `max_depth` 4, `learning_rate` 0.02, `lambda_l2` 10, 5 seeds, temperature calibration.
 1. **B0s, the comparator.**
    - It is v2's B0 config run on the subset. Its seed-free `config_hash` equals v2's B0.
-   - It is **counted anyway**, as a manual +1, which only makes the cumulative N more conservative. Its seed-free hash equals v2's B0, so the run log (which counts per hash) would not count it; the +1 is added by hand at every claim (below).
+   - It is **counted** under v3. The run log counts distinct configs per protocol hash (`RunLog.counted_configs`), and an A/A run needs its config already counted under the same protocol, so B0s is logged as v3's counted config before its twins.
    - **It can never be selected, ranked, claimed or taken to the holdout.** Whatever its gates say, they are reported as context.
    - v2's B0 results are not reused, because they were scored on other rows.
 2. **X1, the only candidate:** B0s plus the six cross features.
@@ -99,36 +98,23 @@ The two outcomes:
 
 **The configs are files.** `b0s.json`, `x1.json`, `aa.json`, `aa2.json` and `aa3.json` (the exact feature order and seeds) will be committed under `docs/research/m04-protocol-v3/` in §6 step 3, and pinned by sha256 in the record before any run. **No reserve arm runs under v3.** The 4 unused budget slots stay unused, and any other arm needs a new version.
 
-**Outcomes of X1, in order.** Every outcome is decided by code:
-- outcomes 1 and 4 by `app.learning.v2_gates.no_edge` and `walk_forward_verdict`;
-- outcome 2 by a pure `wins(candidate, comparator, aa, *, comparator_hash, rows_sha256)` in a new `app/learning/v3_gates.py`. It evaluates every condition of outcome 2: X1's 300 trades, the floor comparison or the fallback, and X1's G1b LB > 0. It is written test-first in §6 step 1 and pinned in step 3, with a test per rule below.
+**Outcomes of X1, in order. Every outcome is decided by code**, applied to the committed result JSONs, and the call with its numbers is posted on #132 before any outcome is stated:
+- outcome 1 by `app.learning.v3_gates.stops`;
+- outcome 2 by `app.learning.v3_gates.wins`;
+- outcomes 3 and 4 by `wins` and `app.learning.v2_gates.walk_forward_verdict`.
 
-**`wins` spec.**
-- **Inputs:** result JSONs for X1, B0s, and `aa`, a sequence of exactly three twins.
-  - `comparator_hash` is the pinned B0s seed-free hash: `lightgbm_native.config_hash` of `LightGBMConfig.model_validate(b0s.json).as_json` without `seeds`. That is the form a result's `config` carries; the raw file omits defaults and hashes differently.
-  - `rows_sha256` is the recorded subset hash, as bare hex (the result's `rows_sha256`, not the `sha256:`-prefixed `dataset_ref`).
-  - The seed-free hash of a result is `config_hash` of its `config` without `seeds`.
-- **Returns** a detail record: `wins` (a bool), the branch taken, the floor, and the numbers, with each seed set that fed the floor named. That record is what is posted on #132.
-- **It raises when:**
-  - the candidate's features are not exactly the comparator's features followed by `cross_keys()`, in that order (feature order changes the model under `feature_fraction`), or the candidate differs from the comparator in any other setting, seeds included;
-  - the comparator's seed-free hash is not `comparator_hash`, or its seeds are not B0s's pinned 1–5. A twin passed as the comparator is refused this way;
-  - a twin's seed-free hash is not the comparator's, or its seeds are not its pinned set (6–10, 11–15, 16–20);
-  - the inputs' `rows_sha256` values differ, or differ from `rows_sha256`. This turns §2's manual precondition into code;
-  - an input's `run` does not match `v2_gates.RUN_SETTINGS` on each of its keys (a real `run` also carries `seed` and `lightgbm`, as `walk_forward_verdict` checks), so a `--debug` result cannot feed the floor, or the inputs' bootstrap `run.seed` values are not all v2's 132, so X1 cannot be re-evaluated on another seed;
-  - an input with ≥ 300 trades has no finite expectancy.
+`v3_gates` (PR #229) is written test-first in §6 step 1 and pinned in step 3. **The pinned code is the rule.** Its docstring lists every refusal, so it is not restated here: inputs off the pre-registered configs, seeds, rows, run settings or bootstrap seed are refused, so B0s, a twin, a re-drawn X1 or a debug run cannot decide an outcome. The summary below is for reading only. `comparator_hash` is computed from `LightGBMConfig.model_validate(b0s.json).as_json` without seeds, and `rows_sha256` is the recorded subset hash. Both are pinned in the record.
 
-The inputs are the committed result JSONs. The call and its numbers are posted on #132 before any outcome is stated. The outcomes:
-
-1. **`app.learning.v2_gates.no_edge(X1)` is true → stop.** The answer is "cross-market features add no edge at H1×12". This is a complete result.
+1. **`stops(X1)` is true (`v2_gates.no_edge` on a counted X1 result) → stop.** The answer is "cross-market features add no edge at H1×12". This is a complete result.
 2. **Otherwise, X1 wins against B0s only if all of the following hold** on the same rows and windows:
    - X1 has ≥ 300 trades;
-   - **if B0s has ≥ 300 trades:** `claimstats.compare_to_floor(x1, b0s, floor=f, higher_is_better=True)` is `BETTER`, where x1 and b0s are the two results' `ev_proxy.expectancy` ($/trade), so a difference within the floor does not win. The floor is f = max(`aa_noise_floor` over the seed sets among B0s, aa, aa2 and aa3 (four sets, B0s included) that have ≥ 300 trades, 0.020). `aa_noise_floor` is 1.96 · √2 · the sample standard deviation of those expectancies, and it is used only when at least 2 sets qualify; otherwise f = 0.020. 0.020 is v2's measured A/A gap, so the bar is never lower than v2's. Few values give a noisy standard deviation, which is why the 0.020 minimum stays;
+   - **if B0s has ≥ 300 trades:** X1's expectancy beats B0s's by more than the floor f = max(`aa_noise_floor` over the seed sets among B0s, aa, aa2 and aa3 that have ≥ 300 trades, 0.020), or f = 0.020 if fewer than two qualify. 0.020 is v2's measured A/A gap, so the bar is never lower than v2's;
    - **if B0s has fewer than 300 trades, or none:** X1 needs `daily_pnl_mean.lower > 0` instead (v2 §5's fallback, in effect word for word). This is the only case without a comparison to B0s, as in v2;
    - **X1's G1b (direction-skill) lower bound > 0.**
 3. **X1 is not no-edge but does not win, or wins and fails `walk_forward_verdict`** → the outcome is "no confirmed edge". Nothing else runs under v3.
 4. **X1 wins and `walk_forward_verdict` is "pass"** → X1 is the **sole finalist, frozen as run**, with no tuning after the result. It is frozen for a v4. v3 stops with the holdout closed (below).
 
-**Cumulative N:** v2 counted 2 configs (B0 and #2). Every DSR and best-of-N input under v3 uses N = 2 + v3's counted configs, which is 4 under this plan (B0s and X1). The run log counts per hash, so it would show v3 as 1 new config (X1), because B0s shares v2 B0's hash; N = 4 is set by hand at every claim, with B0s's manual +1 stated.
+**Cumulative N:** v2 counted 2 configs (B0 and #2). Every DSR and best-of-N input under v3 uses N = 2 + v3's counted configs. v3's log counts B0s and X1, so N = 4 under this plan. The run log counts per protocol hash, so adding v2's 2 is done by hand at every claim.
 
 **Positive control** (new, standing):
 - **When:** before the first counted run. It runs on the 2009 debug window, through the same Colab path, with the known edge injected into an `X.*` key, so the cross path itself is tested.
@@ -176,7 +162,7 @@ The inputs are the committed result JSONs. The call and its numbers are posted o
    - item 10, the doc nits;
    - item 11, the superseding note, which is §7 here;
    - **`cross_coverage.py` reports None counts per key,** not only per symbol;
-   - **`wins` in `app/learning/v3_gates.py`, test-first** (§4);
+   - **`stops` and `wins` in `app/learning/v3_gates.py`, test-first** (§4, PR #229);
    - **the positive control's injection script takes the target key as a parameter.** It is a copy of `m04-v2-runs/positive_control.py` under `docs/research/m04-protocol-v3/`, because v2's run folder stays frozen.
 2. **Gold reader:**
    - Gold's `transform_from_store`, and the other `bars(limit=…)` readers, still select by `available_at` (the review of #226).
