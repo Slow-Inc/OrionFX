@@ -164,6 +164,9 @@ def test_the_coverage_script_counts_kept_and_dropped_rows_per_window(
     for w in has:  # every window holding that row counts it once as missing XAGUSD
         assert after[w]["none:XAGUSD"] == got[w].get("none:XAGUSD", 0) + 1
         assert after[w]["kept"] == got[w]["kept"] - 1
+        for k in cross_keys():  # and once under that one key, no other (#217 fold 20)
+            bump = 1 if k == "X.XAGUSD.H1.log_return" else 0
+            assert after[w].get(f"none:{k}", 0) == got[w].get(f"none:{k}", 0) + bump
 
 
 def test_a_window_reaching_into_the_seal_is_refused_for_a_sealed_cross_source(
@@ -203,7 +206,9 @@ def test_the_coverage_script_prints_each_windows_dropped_share(
     for line, (w, c) in zip(lines[1:], script["coverage"](rows, folds).items(), strict=True):
         assert line.split() == [w, str(c["rows"]), str(c["kept"]),
                                 f"{script['dropped_percent'](c):.2f}",
-                                *(str(c.get(f"none:{s}", 0)) for s in CROSS_SYMBOLS)]  # fmt: skip
+                                *(str(c.get(f"none:{s}", 0)) for s in CROSS_SYMBOLS),
+                                *(str(c.get(f"none:{k}", 0)) for k in cross_keys())]  # fmt: skip
+    assert lines[0].split()[-len(cross_keys()) :] == [f"none:{k}" for k in cross_keys()]
 
 
 def test_a_sparse_cross_store_exports_nulls_that_coverage_counts(
@@ -225,6 +230,16 @@ def test_a_sparse_cross_store_exports_nulls_that_coverage_counts(
     script = runpy.run_path(str(Path(__file__).parents[2] / "scripts" / "cross_coverage.py"))
     got = script["coverage"](rows, len(manifest.folds))  # type: ignore[attr-defined]
     assert sum(c.get("none:EURUSD", 0) for c in got.values()) >= len(late)
+    for w, c in got.items():  # exact totals: per key, and per symbol counted once per row
+        in_w = [r for r in rows if (w == "holdout" and r["split"] == "holdout") or (
+            w != "holdout" and int(w.split(":")[1]) in r["folds"][w.split(":")[0]])]  # fmt: skip
+        for k in cross_keys():
+            assert c.get(f"none:{k}", 0) == sum(r["features"][k] is None for r in in_w)
+        for s in CROSS_SYMBOLS:
+            assert c.get(f"none:{s}", 0) == sum(
+                any(r["features"][k] is None for k in cross_keys() if f".{s}." in k)
+                for r in in_w)  # fmt: skip
+    assert any(c.get("none:X.EURUSD.M15.log_return", 0) > 1 for c in got.values())
     assert len([w for w in got if w != "holdout"]) == 2 * len(manifest.folds)  # type: ignore[attr-defined]
     assert script["coverage"]([], 2) == {"train:0": {"rows": 0, "kept": 0},
                                          "test:0": {"rows": 0, "kept": 0},
