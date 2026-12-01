@@ -31,13 +31,16 @@ import hashlib
 import json
 import sys
 from collections import Counter
+from decimal import Decimal
 from pathlib import Path
 from statistics import median
 from typing import Any
 
-from app.core.bet import STRESSED_COST
+from app.core.bet import STRESSED_COST, TARGET_ATR, cost_over_atr
+from app.learning.labels import Outcome
 
-OUTCOMES = ("UP", "DOWN", "FLAT")
+OUTCOMES = tuple(o.value for o in Outcome if o is not Outcome.AMBIGUOUS)
+"""The label classes an export row can carry (the export drops AMBIGUOUS rows)."""
 
 
 def _stats(rows: list[dict[str, Any]], label: str) -> dict[str, Any]:
@@ -45,9 +48,9 @@ def _stats(rows: list[dict[str, Any]], label: str) -> dict[str, Any]:
     labs = [lab for lab in labs if lab is not None]
     n = len(labs)
     count = Counter(lab["outcome"] for lab in labs)
-    cost = float(STRESSED_COST.total)
-    dists = [float(lab["distance"]) for lab in labs]
-    costs = [cost / d for d in dists if d > 0]
+    dists = [Decimal(lab["distance"]) for lab in labs]
+    # v2's definition in Decimal: cost_over_atr(cost, d / TARGET_ATR) = cost.total / d
+    costs = [float(cost_over_atr(STRESSED_COST, d / TARGET_ATR)) for d in dists if d > 0]
     return {
         "rows": len(rows),
         "labelled": n,
@@ -60,6 +63,8 @@ def _stats(rows: list[dict[str, Any]], label: str) -> dict[str, Any]:
 
 
 def summarise(rows: list[dict[str, Any]], *, label: str) -> dict[str, Any]:
+    if rows and not any(label in (r.get("barrier_labels") or {}) for r in rows):
+        raise ValueError(f"no row carries the {label} label: a wrong-horizon export?")
     dev = [r for r in rows if r.get("split") == "development"]
     years: dict[str, list[dict[str, Any]]] = {}
     windows: dict[str, list[dict[str, Any]]] = {}

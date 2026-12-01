@@ -96,3 +96,45 @@ def test_a_bad_distance_is_counted_and_kept_out_of_cost() -> None:
     got = _summary()(rows, label="H1x12")["years"]["2021"]
     assert got["bad_distance"] == 1 and got["labelled"] == 2
     assert got["median_cost_d"] == pytest.approx(float(STRESSED_COST.total) / 10.7)
+
+
+def test_same_rows_refuses_when_only_scored_differs() -> None:
+    same = {"n_eff": {"1": 200, "2": 210}, "scored": {"1": 900, "2": 950}}
+    scored_only = {"n_eff": {"1": 200, "2": 210}, "scored": {"1": 900, "2": 940}}
+    with pytest.raises(ValueError, match=r"windows \['2'\]"):
+        _neff()["same_rows"](same, scored_only)
+
+
+def test_a_group_with_no_labels_reports_nones_not_errors() -> None:
+    rows = [_row("2021-03-01T10:00:00+00:00", None, "10.7", [1]),
+            _row("2022-03-01T10:00:00+00:00", "UP", "10.7", [1])]  # fmt: skip
+    y21 = _summary()(rows, label="H1x12")["years"]["2021"]
+    assert y21["labelled"] == 0 and y21["no_label_rate"] == 1.0
+    assert y21["shares"] == {} and y21["direction_share"] is None and y21["median_cost_d"] is None
+
+
+def test_a_file_without_the_label_key_is_refused() -> None:
+    """A wrong-horizon export would otherwise look like 100% unlabelled rows."""
+    rows = [
+        {**_row("2021-03-01T10:00:00+00:00", "UP", "10.7", [1]), "barrier_labels": {"H1x6": None}}
+    ]
+    with pytest.raises(ValueError, match="H1x12"):
+        _summary()(rows, label="H1x12")
+
+
+def test_cost_d_is_v2s_decimal_definition() -> None:
+    """Pins the value to v2's `cost_over_atr` (an equivalence check: at TARGET_ATR = 1 the
+    old float formula gave the same number, so this guards against drift, not a past bug)."""
+    from decimal import Decimal
+
+    from app.core.bet import TARGET_ATR, cost_over_atr
+
+    got = _summary()(ROWS, label="H1x12")["years"]["2022"]["median_cost_d"]
+    v2 = [cost_over_atr(STRESSED_COST, Decimal(d) / TARGET_ATR) for d in ("5.35", "10.7")]
+    assert got == pytest.approx(float((v2[0] + v2[1]) / 2))  # the median of two labels
+
+
+def test_a_row_without_barrier_labels_is_refused_cleanly() -> None:
+    with pytest.raises(ValueError, match="H1x12"):
+        _summary()([{"as_of": "2021-01-04T10:00:00+00:00", "split": "development",
+                     "folds": {"train": [], "test": [1]}}], label="H1x12")  # fmt: skip
