@@ -430,3 +430,10 @@ def test_the_pinned_lightgbm_is_the_locked_one() -> None:
     lock = tomllib.loads((Path(__file__).parents[3] / "uv.lock").read_text(encoding="utf-8"))
     versions = {p["version"] for p in lock["package"] if p["name"] == "lightgbm"}
     assert versions == {LIGHTGBM_VERSION}
+
+
+def test_the_installed_lightgbm_is_the_one_the_gate_requires() -> None:
+    """`scripts/walkforward.py` records `lgb.__version__` as `run.lightgbm`."""
+    import lightgbm
+
+    assert lightgbm.__version__ == LIGHTGBM_VERSION

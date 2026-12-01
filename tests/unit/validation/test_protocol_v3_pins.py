@@ -72,3 +72,15 @@ def test_a_function_level_import_is_followed(tmp_path: Path) -> None:
                  encoding="utf-8")  # fmt: skip
     got = {p.relative_to(ROOT).as_posix() for p in closure["_imports"](f)}
     assert "backend/app/core/time.py" in got
+
+
+@pytest.mark.parametrize(
+    "line", ["import backend.app.core.time", "from scripts import walkforward"]
+)
+def test_a_repo_root_package_import_fails_the_closure(tmp_path: Path, line: str) -> None:
+    """`app` is reached as `app.*` only; any other path into the repo is refused."""
+    closure = runpy.run_path(str(V3 / "pin_closure.py"))
+    f = tmp_path / "other.py"
+    f.write_text(line + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="outside app"):
+        closure["_imports"](f)

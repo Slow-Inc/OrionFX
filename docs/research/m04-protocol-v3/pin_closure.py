@@ -58,7 +58,7 @@ def _in_repo(top: str, importer: Path) -> bool:
     for base in (importer.parent, ROOT, ROOT / "scripts"):
         if (base / f"{top}.py").is_file() or (base / top / "__init__.py").is_file():
             return True
-    return (ROOT / top).is_dir() and top not in {"backend"}
+    return (ROOT / top).is_dir()  # `backend` included: app.* is followed only as `app`
 
 
 def _imports(path: Path) -> set[Path]:
