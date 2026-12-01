@@ -6,6 +6,17 @@
 
 ---
 
+## M04 cross-market path (PRD #214) and the v3 draft (2026-11-29 to 2026-12-01, AFK; tdd + verify ran per code PR; scrutinize ran via independent subagents on #224 and on the v3 draft; local simplify/code-review not run, OpenCode reviewed each head; security-review ran once through a subagent with no finding at confidence ≥ 8, n-a elsewhere)
+
+**Shipped:**
+- PRs #218–#222, #224 (closing slice #223) and #226: HistData XAGUSD/EURUSD import with per-symbol clock checks; point-in-time cross features (`m04.transforms.v2`); the export with cross versions; trainer and adapter support; the `CROSS_FEATURES_WITHOUT_LIVE_SOURCE` refusal; the same-rows subset; the cross reader picks bars by open time (`newest_by_open`; gold's readers still select by `available_at`, deferral proposed on #225);
+- #217 closed with the real export: v1 still `e8cc4ed4…`, 0 mismatched rows, a 0 s anchor, subset 95.85%. The subset drops 61.9% of test fold 20 (HistData's 2023 gap), and whether that window is thin is measured in the draft's §6;
+- #227: the v3 draft, unhashed.
+
+**Not shipped:** any counted v3 run. The agent and the advisor chose option A on 2026-12-01 after the owner referred the question to the advisor (#132 comment 7299610210, agent-written). The owner-acknowledgement precondition stays open, and is decided before the hash. Counted runs also wait on the draft's §6 steps.
+
+**Evidence:** #217 comment 7279874167; #132 comments 7281424067 and 7301424527; #225 comment 7280696125. The gate claims in the heading are recorded in each PR's Gates section and review-record comments (#218-#222, #224, #226 and #227-#232); the one security review's record is in this session's PR comments, not a separate artifact.
+
 ## M04 training-loop batch: #127–#134 merged; protocol v1 non-viable (2026-11-28/29, AFK; OpenCode review loop and independent subagent reviews per PR)
 
 **Goal:** finish the training pipeline and run the M04 loop to an honest outcome (PRD #120).
