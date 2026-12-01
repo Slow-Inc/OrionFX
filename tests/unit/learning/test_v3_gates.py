@@ -395,3 +395,11 @@ def test_a_nan_direction_x1_with_no_money_stops() -> None:
     """NaN direction is weak, so with no economic edge `no_edge` holds: outcome 1."""
     cand, b0s, _ = _arms(expectancy=-0.5, direction_lower=math.nan)
     assert _stops(cand, b0s)
+
+
+def test_a_truthy_non_dict_run_is_refused_as_malformed() -> None:
+    """`result.get("run") or {}` keeps a truthy list, so `run.get` raises AttributeError."""
+    cand, b0s, aa = _arms()
+    cand["run"] = [1]
+    with pytest.raises(ValueError, match="malformed"):
+        _wins(cand, b0s, aa)
