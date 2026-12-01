@@ -17,7 +17,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from app.prediction.cross_market import CROSS_SYMBOLS, cross_keys, missing_cross_keys
+from app.prediction.cross_market import CROSS_SYMBOLS, cross_keys, cross_symbol, missing_cross_keys
 
 
 def coverage(rows: list[dict[str, Any]], folds: int = 0) -> dict[str, dict[str, int]]:
@@ -37,7 +37,7 @@ def coverage(rows: list[dict[str, Any]], folds: int = 0) -> dict[str, dict[str, 
         else:
             windows = [f"{part}:{k}" for part in ("train", "test") for k in r["folds"][part]]
         none_keys = missing_cross_keys(r["features"])
-        missing = {k.split(".")[1] for k in none_keys}
+        missing = {cross_symbol(k) for k in none_keys}
         for w in windows:
             c = out.setdefault(w, Counter(rows=0, kept=0))
             c["rows"] += 1

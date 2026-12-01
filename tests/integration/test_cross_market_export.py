@@ -230,6 +230,16 @@ def test_a_sparse_cross_store_exports_nulls_that_coverage_counts(
     script = runpy.run_path(str(Path(__file__).parents[2] / "scripts" / "cross_coverage.py"))
     got = script["coverage"](rows, len(manifest.folds))  # type: ignore[attr-defined]
     assert sum(c.get("none:EURUSD", 0) for c in got.values()) >= len(late)
+    for w, c in got.items():  # exact totals: per key, and per symbol counted once per row
+        in_w = [r for r in rows if (w == "holdout" and r["split"] == "holdout") or (
+            w != "holdout" and int(w.split(":")[1]) in r["folds"][w.split(":")[0]])]  # fmt: skip
+        for k in cross_keys():
+            assert c.get(f"none:{k}", 0) == sum(r["features"][k] is None for r in in_w)
+        for s in CROSS_SYMBOLS:
+            assert c.get(f"none:{s}", 0) == sum(
+                any(r["features"][k] is None for k in cross_keys() if f".{s}." in k)
+                for r in in_w)  # fmt: skip
+    assert any(c.get("none:X.EURUSD.M15.log_return", 0) > 1 for c in got.values())
     assert len([w for w in got if w != "holdout"]) == 2 * len(manifest.folds)  # type: ignore[attr-defined]
     assert script["coverage"]([], 2) == {"train:0": {"rows": 0, "kept": 0},
                                          "test:0": {"rows": 0, "kept": 0},

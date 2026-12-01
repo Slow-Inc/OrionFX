@@ -18,7 +18,7 @@ Each source has its own session schedule (`SOURCE_SCHEDULES`), stored with the m
 a later change of the code's mapping is caught rather than silently applied to old bars.
 An entry marked [PROPOSED] has not been audited over a full import yet (some were
 spot-checked on a few days, as their notes say); an unmarked entry was audited on its full
-import (#215). `audit` on import reports the fit.
+import (#215, comment 7264159956). `audit` on import reports the fit.
 
 A source may omit minutes with no trade (`NO_TRADE_FILL`): the importer then fills a short
 run of them flat instead of calling it a gap. A source's key names its import rules
@@ -88,7 +88,7 @@ SOURCE_SCHEDULES: Mapping[str, SessionSchedule] = {
     # XAGUSD: no trade 21:00-22:00 UTC on 2022-06-15 (17:00-18:00 New York), the metals break
     "dukascopy-xagusd": XAUUSD_NY_1700,  # [PROPOSED] one day checked (#207); audit on import
     "dukascopy-eurusd": FX_NY_1700,  # [PROPOSED] 24-hour FX, checked on three days (#209)
-    "histdata-xagusd-eudst": XAUUSD_NY_1700,  # audited 2009-2023 (#215); break bars not stored
+    "histdata-xagusd-eudst": XAUUSD_NY_1700,  # audited 2009-2023 (#215); break bars unstored
     "histdata-eurusd-eudst": FX_NY_1700,  # 24-hour FX; audited 2009-2023 on import (#215)
 }
 """Session schedule per data source (XAUUSD, and the data-only symbols)."""
