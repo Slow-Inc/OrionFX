@@ -1,4 +1,4 @@
-"""Protocol v3's win rule as code (`docs/research/2026-11-30-m04-protocol-v3-draft.md` §4,
+"""Protocol v3's win rule as code (`docs/research/2026-11-30-m04-protocol-v3-draft.md` §4, PR #227,
 outcome 2 and the `wins` spec). Fixed before the pin, so whether X1 beats B0s comes from
 this function applied to `scripts/walkforward.py evaluate`'s result JSONs, never from a
 reading of them.
@@ -26,6 +26,7 @@ without `seeds`: the form a result's `config` carries (the raw file omits defaul
 """
 
 import math
+import re
 from collections.abc import Sequence
 from typing import Any
 
@@ -41,6 +42,7 @@ AA_SEEDS = ([6, 7, 8, 9, 10], [11, 12, 13, 14, 15], [16, 17, 18, 19, 20])
 AA_NAMES = ("aa", "aa2", "aa3")
 RUN_SEED = 132
 """The bootstrap seed every input must use (v2's runs), so no input is re-drawn."""
+_HEX64 = re.compile(r"[0-9a-f]{64}")
 MIN_FLOOR = 0.020
 """The floor's minimum in $/trade: v2's measured A/A gap, so v3's bar is never lower."""
 
@@ -65,6 +67,12 @@ def _expectancy(result: dict[str, Any]) -> float:
     return float(value)
 
 
+def _finite(value: Any, what: str) -> float:
+    if not isinstance(value, int | float) or not math.isfinite(value):
+        raise ValueError(f"{what} is not a finite number")
+    return float(value)
+
+
 def _check(candidate: dict[str, Any], comparator: dict[str, Any], aa: Sequence[dict[str, Any]],
            comparator_hash: str, rows_sha256: str) -> None:  # fmt: skip
     if len(aa) != len(AA_SEEDS):
@@ -79,6 +87,8 @@ def _check(candidate: dict[str, Any], comparator: dict[str, Any], aa: Sequence[d
     for twin, seeds in zip(aa, AA_SEEDS, strict=True):
         if seed_free_hash(twin) != comparator_hash or list(twin["config"]["seeds"]) != seeds:
             raise ValueError(f"an A/A twin is not B0s's config on its pinned seeds {seeds}")
+    if not _HEX64.fullmatch(rows_sha256):
+        raise ValueError("rows_sha256 must be bare lowercase hex (the result's rows_sha256)")
     for r in (candidate, comparator, *aa):
         if r["rows_sha256"] != rows_sha256:
             raise ValueError("an input is not on the counted subset's rows (bare hex)")
@@ -112,8 +122,8 @@ def wins(candidate: dict[str, Any], comparator: dict[str, Any], aa: Sequence[dic
         out |= {"branch": "floor", "floor": floor, "floor_sets": len(values),
                 "floor_values": values, "x1_expectancy": x1, "b0s_expectancy": b0s}  # fmt: skip
     else:
-        lower = candidate["ev_proxy"]["daily_pnl_mean"]["lower"]
-        out |= {"branch": "fallback", "daily_pnl_mean_lower": lower}
+        lower = _finite(candidate["ev_proxy"]["daily_pnl_mean"]["lower"], "X1's daily P&L LB")
+        out |= {"branch": "fallback", "floor": None, "daily_pnl_mean_lower": lower}
         economic = lower > 0
     out["wins"] = bool(enough and direction > 0 and economic)
     return out

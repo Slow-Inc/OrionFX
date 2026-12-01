@@ -109,6 +109,7 @@ def test_x1_needs_300_trades_and_a_positive_direction_lower_bound() -> None:
         "two_twins", "no_expectancy", "twin_as_comparator", "x1_other_seeds",
         "x1_reordered", "x1_duplicate_feature", "x1_missing_cross_key", "other_run_seed",
         "fallback_twin_no_expectancy", "nan_expectancy", "prefixed_rows",
+        "prefixed_rows_everywhere", "exactly_300_no_expectancy", "fallback_daily_none",
     ],
 )  # fmt: skip
 def test_wins_refuses_wrong_inputs(breaks: str) -> None:
@@ -153,6 +154,16 @@ def test_wins_refuses_wrong_inputs(breaks: str) -> None:
         aa[2]["ev_proxy"]["expectancy"] = math.nan
     elif breaks == "prefixed_rows":
         rows = "sha256:" + ROWS
+    elif breaks == "prefixed_rows_everywhere":  # agreeing, but not bare hex
+        rows = "sha256:" + ROWS
+        for r in (cand, b0s, *aa):
+            r["rows_sha256"] = rows
+    elif breaks == "exactly_300_no_expectancy":
+        aa[0]["ev_proxy"]["trades"] = 300
+        aa[0]["ev_proxy"]["expectancy"] = None
+    elif breaks == "fallback_daily_none":
+        b0s["ev_proxy"]["trades"] = 10
+        cand["ev_proxy"]["daily_pnl_mean"]["lower"] = None
     elif breaks == "no_expectancy":
         b0s["ev_proxy"]["expectancy"] = None
         comparator_hash = seed_free_hash(b0s)
@@ -203,3 +214,18 @@ def test_the_comparator_hash_is_the_validated_config_not_the_raw_file() -> None:
                           if k != "seeds"})  # fmt: skip
     assert pinned == seed_free_hash(result)
     assert config_hash({k: v for k, v in raw.items() if k != "seeds"}) != pinned
+
+
+def test_a_thin_input_without_expectancy_is_accepted_and_left_out_of_the_floor() -> None:
+    cand, b0s, aa = _arms(expectancy=0.2)
+    aa[1]["ev_proxy"]["trades"] = 299
+    aa[1]["ev_proxy"]["expectancy"] = None
+    got = _wins(cand, b0s, aa)
+    assert got["wins"] and set(got["floor_values"]) == {"b0s", "aa", "aa3"}
+
+
+def test_the_fallback_still_needs_x1_at_300_trades() -> None:
+    cand, b0s, aa = _arms(trades=299, daily_lower=1.0)
+    b0s["ev_proxy"]["trades"] = 10
+    got = _wins(cand, b0s, aa)
+    assert got["branch"] == "fallback" and got["floor"] is None and not got["wins"]
