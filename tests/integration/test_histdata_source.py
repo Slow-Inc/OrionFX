@@ -573,6 +573,33 @@ def test_regression_215_the_import_script_fetches_the_requested_symbol(
     assert seen == ["EURUSD"]
 
 
+def test_the_fetch_stops_before_a_download_when_free_disk_is_below_the_floor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#225 item 10: the low-disk stop exits before any request is made."""
+    calls: list[Period] = []
+
+    class Fake:
+        requests = 0
+
+        def __init__(self, cache: Path, *, interval: float, symbol: str) -> None:
+            pass
+
+        def fetch(self, period: Period) -> bytes:
+            calls.append(period)
+            return b"zip"
+
+    monkeypatch.setattr("app.market_data.histdata.HistDataFetcher", Fake)
+    monkeypatch.setattr("sys.argv", ["histdata_import.py", "fetch", "--start-year", "2019",
+                                     "--end-year", "2019", "--min-free-gb", "1e12",
+                                     "--cache", str(tmp_path)])  # fmt: skip
+    floor = r"stopped before 2019: [0-9.]+ GB free < 1000000000000\.0 GB"
+    with pytest.raises(SystemExit, match=floor):
+        runpy.run_path(str(Path(__file__).parents[2] / "scripts" / "histdata_import.py"),
+                       run_name="__main__")  # fmt: skip
+    assert calls == []
+
+
 def test_regression_215_a_month_page_and_form_carry_the_symbol_and_a_wrong_member_is_refused(
     tmp_path: Path,
 ) -> None:

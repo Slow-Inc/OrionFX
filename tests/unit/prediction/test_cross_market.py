@@ -19,6 +19,8 @@ from app.prediction.cross_market import (
     RETURN_SLOTS,
     cross_features,
     cross_keys,
+    missing_cross_keys,
+    missing_cross_symbols,
     cross_snapshot,
 )
 
@@ -193,3 +195,13 @@ def test_a_symbol_with_no_schedule_is_read_as_24_7() -> None:
     assert cross_features(WED, bars, {**SCHEDULES, "EURUSD": None}) == cross_features(
         WED, bars, SCHEDULES
     )
+
+
+def test_missing_cross_keys_lists_absent_and_none_keys_in_key_order() -> None:
+    """#225 item 8: one predicate for the None rule; a key absent from the row counts too."""
+    full = dict.fromkeys(cross_keys(), Decimal(1))
+    assert missing_cross_keys(full) == [] and missing_cross_symbols(full) == set()
+    row = {**full, "X.EURUSD.H1.log_return": None}
+    del row["X.XAGUSD.M15.log_return"]
+    assert missing_cross_keys(row) == ["X.XAGUSD.M15.log_return", "X.EURUSD.H1.log_return"]
+    assert missing_cross_symbols(row) == {"XAGUSD", "EURUSD"}

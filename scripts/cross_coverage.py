@@ -5,8 +5,9 @@ Model-free: it counts rows, never fits or scores anything.
 
 For each development fold's train and test window, and the holdout: the rows, and how
 many have every cross feature (`cross_keys`), with the share dropped and, per cross symbol,
-the number of rows missing any of its features (`none:<SYMBOL>`). The trainer drops a row
-with any None feature it is configured with, so
+the number of rows missing any of its features (`none:<SYMBOL>`), and per cross feature
+the number of rows where it is None (`none:<KEY>`; draft v3 §6 step 1). All counts are
+rows. The trainer drops a row with any None feature it is configured with, so
 "kept" is what a model reading every cross feature would train or be tested on.
 """
 
@@ -16,13 +17,13 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from app.prediction.cross_market import CROSS_SYMBOLS, missing_cross_symbols
+from app.prediction.cross_market import CROSS_SYMBOLS, cross_keys, missing_cross_keys
 
 
 def coverage(rows: list[dict[str, Any]], folds: int = 0) -> dict[str, dict[str, int]]:
-    """window -> {"rows", "kept", "none:<SYMBOL>"}; windows are `train:<k>`, `test:<k>`
-    and `holdout`. With `folds` (the manifest's count), every fold's windows and the holdout
-    are listed, an empty one as 0 rows."""
+    """window -> {"rows", "kept", "none:<SYMBOL>", "none:<KEY>"}; windows are `train:<k>`,
+    `test:<k>` and `holdout`. With `folds` (the manifest's count), every fold's windows and
+    the holdout are listed, an empty one as 0 rows."""
     out: dict[str, Counter[str]] = {
         w: Counter(rows=0, kept=0)
         for w in [
@@ -35,7 +36,8 @@ def coverage(rows: list[dict[str, Any]], folds: int = 0) -> dict[str, dict[str, 
             windows = ["holdout"]
         else:
             windows = [f"{part}:{k}" for part in ("train", "test") for k in r["folds"][part]]
-        missing = missing_cross_symbols(r["features"])
+        none_keys = missing_cross_keys(r["features"])
+        missing = {k.split(".")[1] for k in none_keys}
         for w in windows:
             c = out.setdefault(w, Counter(rows=0, kept=0))
             c["rows"] += 1
@@ -43,6 +45,8 @@ def coverage(rows: list[dict[str, Any]], folds: int = 0) -> dict[str, dict[str, 
                 c["kept"] += 1
             for s in missing:
                 c[f"none:{s}"] += 1
+            for k in none_keys:
+                c[f"none:{k}"] += 1
 
     def order(w: str) -> tuple[bool, int, int]:  # fold 0 train, fold 0 test, ..., holdout
         if w == "holdout":
@@ -64,10 +68,11 @@ def main() -> None:
     path = Path(sys.argv[1])
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
     folds = int(sys.argv[2])
-    print("window rows kept dropped% " + " ".join(f"none:{s}" for s in CROSS_SYMBOLS))
+    cols = [f"none:{s}" for s in CROSS_SYMBOLS] + [f"none:{k}" for k in cross_keys()]
+    print("window rows kept dropped% " + " ".join(cols))
     for w, c in coverage(rows, folds).items():
         print(f"{w} {c['rows']} {c['kept']} {dropped_percent(c):.2f} "
-              + " ".join(str(c.get(f"none:{s}", 0)) for s in CROSS_SYMBOLS))  # fmt: skip
+              + " ".join(str(c.get(col, 0)) for col in cols))  # fmt: skip
 
 
 if __name__ == "__main__":

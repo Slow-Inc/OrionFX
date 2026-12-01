@@ -4,8 +4,8 @@ PRD #120 slice 1; DAT-01).
 The fetcher and the source take a `symbol` (`HISTDATA_SYMBOLS`, XAUUSD by default). It sets
 the page path, the form's `fxpair`, the cache folder and the CSV member name; the fetch and
 parse description below is written for XAUUSD and holds per symbol with `xauusd`/`XAUUSD`
-replaced. The clock evidence is XAUUSD's own (see the note after it); schedules live in
-`sources.py`.
+replaced. The clock evidence lives here only: XAUUSD's below, then the per-symbol check
+that the same clock holds for XAGUSD and EURUSD; schedules live in `sources.py`.
 
 Owner decision 2026-11-28: free public data may be used. HistData is the **bulk M1
 corpus** (Dukascopy throttles too hard for the full range and stays the measured-spread
@@ -13,8 +13,10 @@ source for the recent era). Raw zips are cached under the gitignored
 `data/historical/histdata/` and never committed. Nothing here runs a download by itself:
 `scripts/histdata_import.py fetch` does, on a machine where downloads are allowed.
 
-How the site serves a file (as described by the coordinator; **[PROPOSED] until the first
-real fetch confirms it**):
+How the site serves a file (as described by the coordinator). The year-file form is
+confirmed by real fetches: XAUUSD's `hd-xau-v*` imports (#132, #193) and XAGUSD/EURUSD
+2009-2023 (#215). The month-page form for the current year has not been fetched for real
+yet, so it stays **[PROPOSED]**:
 - The page `.../download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/xauusd/
   <YYYY>` (or `/<YYYY>/<M>` for a month of the current year) holds a form with a hidden
   `tk` token.
