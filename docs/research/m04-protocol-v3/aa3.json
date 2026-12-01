@@ -1,0 +1,28 @@
+{
+ "features": [
+  "M15.close_sma_atr",
+  "M15.bb_position",
+  "M15.macd_atr",
+  "M15.macd_hist_atr",
+  "M15.atr_close",
+  "M15.log_return",
+  "M15.rsi",
+  "M15.adx",
+  "M15.plus_di",
+  "M15.minus_di",
+  "H1.log_return",
+  "time.hour_sin",
+  "time.hour_cos"
+ ],
+ "horizon": "H1",
+ "horizon_bars": 12,
+ "seeds": [
+  16,
+  17,
+  18,
+  19,
+  20
+ ],
+ "min_data_in_leaf": 2000,
+ "label_version": "m07.labels.tb.v2.k550"
+}
