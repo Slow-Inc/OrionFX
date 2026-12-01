@@ -65,7 +65,7 @@ Each would be its own version, with its own viability run.
   - the v2x export is `5ec0aa55c24c851bdaf7bd7f479c2df272feda42d9bd7edd348d53b236eb3630`.
 - **The same-rows subset** (`scripts/cross_subset.py`):
   - it keeps each line's content unchanged and in order, for the rows on which all six cross features are present, and refuses any non-v2 row. It splits and re-joins on line ends, so it is byte-identical only for `\n`-terminated lines with no other line-break characters, which the export writes;
-  - both arms run on this file. With no `--dataset-ref`, their `dataset_ref` is its sha256 (`scripts/walkforward.py`, #225 item 3);
+  - both arms run on this file. With no `--dataset-ref`, their `dataset_ref` is `sha256:<its sha256>` (`scripts/walkforward.py`, #225 item 3), while each result's `rows_sha256` is the same hash as bare hex;
   - **the subset's sha256, recorded at the hash, is the counted data.** Every counted result's `rows_sha256` must equal it: `v3_gates` refuses any other (`check_counted`), and recording a run in the run log checks it by hand, as in v2;
   - **estimate:** 302,510 of 315,615 rows (95.85%), `b17f0f1466698e5014a637b20aa9b162a21c1fdb0d7c69ab20df045b03fb7f73`. It was built with a standalone filter using the same rule, because `scripts/cross_subset.py` postdates `af86db5`.
 - **Coverage per fold (estimate):**
@@ -162,8 +162,8 @@ The two outcomes:
    - item 10, the doc nits (done, #228);
    - item 11, the superseding note, which is §7 here;
    - **`cross_coverage.py` reports None counts per key,** not only per symbol (done, #228);
-   - **`stops` and `wins` in `app/learning/v3_gates.py`, test-first** (§4; #229 merged, #231 in review);
-   - **the positive control's injection script takes the target key as a parameter** (#232 in review). It is a copy of `m04-v2-runs/positive_control.py` under `docs/research/m04-protocol-v3/`, because v2's run folder stays frozen.
+   - **`stops` and `wins` in `app/learning/v3_gates.py`, test-first** (§4; done, #229, #231, with #233's boundary tests);
+   - **the positive control's injection script takes the target key as a parameter** (done, #232). It is a copy of `m04-v2-runs/positive_control.py` under `docs/research/m04-protocol-v3/`, because v2's run folder stays frozen.
 2. **Gold reader:**
    - Gold's `transform_from_store`, and the other `bars(limit=…)` readers, still select by `available_at` (the review of #226).
    - **Deferral proposed, with its reason posted on #225 before the pin.** A fresh import has no late backfill, so ties should not arise. **That is checked, not assumed:** this step commits a store check (`scripts/store_order_check.py`, test-first; done, #230), which is pinned in step 3 and run in step 4. It runs over all three symbols and checks strict monotonicity: it must return 0 rows for (symbol, timeframe) pairs where a bar with a later `open_time` has an `available_at` ≤ that of any bar with an earlier `open_time`. A tie anywhere in the history counts, because one can straddle a `LIMIT` boundary in `bars()`. A test covers a tie in the middle. If it does not return 0 in step 4, the work stops, the reader fix lands, and the pin is taken again. Step 4's v1-hash check also stops the work if gold bytes change.
