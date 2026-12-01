@@ -1,7 +1,7 @@
 # M04 training protocol v3 (DRAFT, unhashed): the cross-market arm at H1×12
 
-- **Status:** DRAFT (2026-11-30). **Not hashed. Nothing counted has run, and nothing counted runs until all three of these hold:**
-  1. the owner affirmatively acknowledges option A on #132 (`2026-11-29-m04-v3-proposal.md` §1). Silence is not consent. **Status, 2026-12-01: open.** Asked on #132, the owner referred the question to the advisor in chat ("ถาม advisor สิ ถามผมทำไม"). The agent and the advisor chose A, recorded agent-written on #132 (comment 7299610210). That record is not the owner's acknowledgement, and whether the referral satisfies this precondition is decided once, before the hash (§6 step 7), with ADR 0002 (#184) in view;
+- **Status:** PROPOSED, unhashed draft (2026-11-30). **Not hashed. Nothing counted has run, and nothing counted runs until all three of these hold:**
+  1. the owner affirmatively acknowledges option A on #132 (`2026-11-29-m04-v3-proposal.md` §1). Silence is not consent. **Status, 2026-12-01: open.** Asked on #132, the owner referred the question to the advisor in chat ("ถาม advisor สิ ถามผมทำไม"). The agent and the advisor chose A, recorded agent-written on #132 (comment 7299610210). That record is not the owner's acknowledgement, and whether the referral satisfies this precondition is decided once, as the first part of §6 step 7, with ADR 0002 (#184) in view;
   2. the pre-hash steps in §6 are done and posted on #132;
   3. the hashed record exists.
 - **Every number from data in this draft is an estimate.** It comes from an export at main `af86db5`, before #226 (#217, https://github.com/Slow-Inc/OrionFX/issues/217#issuecomment-7279874167). v3's counted data is exported again at its pinned commit (§6). No model has been trained on 2010–2023 for v3.
@@ -61,15 +61,15 @@ Each would be its own version, with its own viability run.
 - **Measured on the estimate:**
   - `available_at − as_of` is 0 s on all 315,615 rows;
   - the v1 export is byte-identical to v2's counted export, `e8cc4ed4…`;
-  - row by row, v1 and v2x are equal as parsed JSON (every other field, `dataset_version` included) once the six `X.*` keys are removed from v2x's `features` and the `feature_schema` field is set aside (the two exports differ there by design). Checked on all 315,615 rows, with 0 mismatches;
+  - #217 reports "0 rows differ from v1 by anything other than the six cross keys" over all 315,615 rows. The check compared rows as parsed JSON with the six `X.*` keys removed and `feature_schema` set aside, since the exports differ there by design (the x217 script; the re-export repeats it, §6 step 4);
   - the v2x export is `5ec0aa55c24c851bdaf7bd7f479c2df272feda42d9bd7edd348d53b236eb3630`.
 - **The same-rows subset** (`scripts/cross_subset.py`):
   - it keeps each line's content unchanged and in order, for the rows on which all six cross features are present, and refuses any non-v2 row. It splits and re-joins on line ends, so it is byte-identical only for `\n`-terminated lines with no other line-break characters, which the export writes;
   - both arms run on this file. With no `--dataset-ref`, their `dataset_ref` is its sha256 (`scripts/walkforward.py`, #225 item 3);
-  - **the subset's sha256, recorded at the hash, is the counted data.** Every counted result's `rows_sha256` must equal it before the run is recorded. As in v2, this is a manual precondition;
+  - **the subset's sha256, recorded at the hash, is the counted data.** Every counted result's `rows_sha256` must equal it: `v3_gates` refuses any other (`check_counted`), and recording a run in the run log checks it by hand, as in v2;
   - **estimate:** 302,510 of 315,615 rows (95.85%), `b17f0f1466698e5014a637b20aa9b162a21c1fdb0d7c69ab20df045b03fb7f73`. It was built with a standalone filter using the same rule, because `scripts/cross_subset.py` postdates `af86db5`.
 - **Coverage per fold (estimate):**
-  - scored test folds 1–19 drop 1.5–3.9% (test fold 0 is model fold 0's calibration slice and is never scored);
+  - test folds 0–19 drop 1.5–3.9% (#217). Test fold 0 is model fold 0's calibration slice and is never scored; the range for scored folds 1–19 alone is measured at the re-export (§6 step 4);
   - **test fold 20 (scored by model fold 19) drops 61.9%.** The root is HistData's real Feb–Jul 2023 gap, which also thins gold. In v2 that window (`"19"`) was already thin and not covered;
   - **the mechanism is only partly measured.** M15 staleness explains about a quarter of the drop. The rest is H1 keys at None, and that has not been measured. The pre-hash export reports None counts per key (§6).
 - **Scope limit, stated now:** in the 2023 gap months the subset is a non-random slice: the rows where all three symbols happen to have bars. Comparing the arms on the same rows is fair, but it says little about that era.
@@ -99,41 +99,41 @@ The two outcomes:
 **The configs are files.** `b0s.json`, `x1.json`, `aa.json`, `aa2.json` and `aa3.json` (the exact feature order and seeds) will be committed under `docs/research/m04-protocol-v3/` in §6 step 3, and pinned by sha256 in the record before any run. **No reserve arm runs under v3.** The 4 unused budget slots stay unused, and any other arm needs a new version.
 
 **Outcomes of X1, in order. Every outcome is decided by code**, applied to the committed result JSONs, and the call with its numbers is posted on #132 before any outcome is stated:
-- outcome 1 by `app.learning.v3_gates.stops`;
+- outcome 1 by `app.learning.v3_gates.stops` (`v2_gates.no_edge` on the checked X1);
 - outcome 2 by `app.learning.v3_gates.wins`;
 - outcomes 3 and 4 by `wins` and `app.learning.v2_gates.walk_forward_verdict`.
 
-`v3_gates` (PR #229) is written test-first in §6 step 1 and pinned in step 3. **The pinned code is the rule.** Its docstring lists every refusal, so it is not restated here: inputs off the pre-registered configs, seeds, rows, run settings or bootstrap seed are refused, so B0s, a twin, a re-drawn X1 or a debug run cannot decide an outcome. The summary below is for reading only. `comparator_hash` is computed from `LightGBMConfig.model_validate(b0s.json).as_json` without seeds, and `rows_sha256` is the recorded subset hash. Both are pinned in the record.
+`v3_gates` (PRs #229 and #231) is written test-first in §6 step 1 and pinned in step 3. **The pinned code is the rule.** Its docstring lists every refusal, so it is not restated here. Both `stops` and `wins` take X1 and B0s and refuse inputs off the pre-registered configs, seeds, rows, run settings or bootstrap seed; `wins` also checks the three twins. So B0s, a twin, a re-drawn X1 or a debug run cannot decide an outcome. The summary below is for reading only. `comparator_hash` is computed from `LightGBMConfig.model_validate(b0s.json).as_json` without seeds, and `rows_sha256` is the recorded subset hash. Both are pinned in the record.
 
 1. **`stops(X1)` is true (`v2_gates.no_edge` on a counted X1 result) → stop.** The answer is "cross-market features add no edge at H1×12". This is a complete result.
 2. **Otherwise, X1 wins against B0s only if all of the following hold** on the same rows and windows:
    - X1 has ≥ 300 trades;
-   - **if B0s has ≥ 300 trades:** X1's expectancy beats B0s's by more than the floor f = max(`aa_noise_floor` over the seed sets among B0s, aa, aa2 and aa3 that have ≥ 300 trades, 0.020), or f = 0.020 if fewer than two qualify. 0.020 is v2's measured A/A gap, so the bar is never lower than v2's;
-   - **if B0s has fewer than 300 trades, or none:** X1 needs `daily_pnl_mean.lower > 0` instead (v2 §5's fallback, in effect word for word). This is the only case without a comparison to B0s, as in v2;
+   - **if B0s has ≥ 300 trades:** X1's expectancy beats B0s's by more than the floor f = max(`aa_noise_floor` over the seed sets among B0s, aa, aa2 and aa3 that have ≥ 300 trades, 0.020), or f = 0.020 if fewer than two qualify. 0.020 is v2's bar: its raw B0 − A/A expectancy gap (0.0201, v1's floor definition), rounded. It is a raw gap, not a band of `aa_noise_floor`'s kind (that formula on v2's B0/A/A pair gives about 0.039);
+   - **if B0s has fewer than 300 trades, or none:** X1 needs `daily_pnl_mean.lower > 0` instead (v2 §5's economic fallback; v3 adds the G1b leg below in both branches). This is the only case without a comparison to B0s, as in v2;
    - **X1's G1b (direction-skill) lower bound > 0.**
 3. **X1 is not no-edge but does not win, or wins and fails `walk_forward_verdict`** → the outcome is "no confirmed edge". Nothing else runs under v3.
 4. **X1 wins and `walk_forward_verdict` is "pass"** → X1 is the **sole finalist, frozen as run**, with no tuning after the result. It is frozen for a v4. v3 stops with the holdout closed (below).
 
-**Cumulative N:** v2 counted 2 configs (B0 and #2). Every DSR and best-of-N input under v3 uses N = 2 + v3's counted configs. v3's log counts B0s and X1, so N = 4 under this plan. The run log counts per protocol hash, so adding v2's 2 is done by hand at every claim.
+**Cumulative N:** v2 counted 2 configs (B0 and #2). Every DSR and best-of-N input under v3 uses N = 2 + v3's counted configs. v3's log counts B0s and X1, so N = 4 under this plan. The run log counts per protocol hash, so adding v2's 2 is done by hand at every claim. This counts B0's config twice (v2's B0 and B0s share a seed-free hash), deliberately: it only makes N more conservative.
 
 **Positive control** (new, standing):
-- **When:** before the first counted run. It runs on the 2009 debug window, through the same Colab path, with the known edge injected into an `X.*` key, so the cross path itself is tested.
-- **Data:** a cross-schema (`m04.transforms.v2`) debug export of 2009 built from `hd-xau-v5`, `hd-xag-v1` and `hd-eur-v1` (silver starts 2009-05-03, so the export starts after its warm-up). It is filtered by `scripts/cross_subset.py`. The injection is the label's direction (+1 UP, −1 DOWN, 0 FLAT) plus N(0, 1) noise, as v2's control (`m04-v2-runs/positive_control.py`). If the injected key trips `_check_leaks` (`LEAK_SKILL` 0.9 in `trainer.py`), the noise is raised until it does not, and the level used is recorded.
+- **When:** before the first counted run. It runs on the 2009 debug window, through the same Colab path, with the known edge injected into an `X.*` key. It tests that the trainer and the walk-forward path read an `X.*` feature on the subset and learn from it. It does not test whether the cross values are right; that is the job of the `cross_market` tests and `cross_coverage.py`.
+- **Data:** a cross-schema (`m04.transforms.v2`) debug export of 2009 built from `hd-xau-v5`, `hd-xag-v1` and `hd-eur-v1` (it starts after silver's first stored bars plus the warm-up; the date is recorded with the result). It is filtered by `scripts/cross_subset.py`, then `docs/research/m04-protocol-v3/positive_control.py` (PR #232) injects the label's direction (+1 UP, −1 DOWN, 0 FLAT) plus N(0, σ) noise, σ = 1 to start, as v2's control. The script refuses non-subset rows and a run that injects nothing. If the injected key trips `_check_leaks` (`LEAK_SKILL` 0.9 in `trainer.py`), the noise is raised until it does not, and the level used is recorded.
 - **Pass:** direction-skill LB > 0 **and** proxy expectancy > 0, read directly from the result (a `--debug` result is "not counted" by design).
-- **Config and folds:** X1's features (`x1.json`) and v2's positive-control fold layout, as in `positive_control.py`.
-- **Fail:** the work stops and nothing is hashed. A fail is treated as a bug in the cross path, fixed before the pin, and step 6 re-runs.
+- **Config and folds:** `x1_debug.json`, committed and pinned with the other configs: X1's features with the smoke trainer settings of v2's control (`min_data_in_leaf` 50, 300 rounds, seeds 1–2). The folds are the debug export's own layout, as in v2's control.
+- **Fail:** the work stops and nothing is hashed. A fail is treated as a bug: the fix lands, the step-3 pin is taken again, and steps 4–6 re-run.
 - **It is logged as debugging and is never counted.**
 
 **What a claim can reach under v3, stated now:**
-- Opening the holdout needs G3, the system tier (v2 §6). The system tier cannot serve a cross-schema model (`m04.transforms.v2`). The adapter accepts that schema, but the live path builds only `m04.transforms.v1` snapshots, so the engine's `predict` refuses it (`snapshot_problem`). No live path calls `cross_snapshot`.
-- **So the best possible v3 outcome is "walk-forward pass, holdout closed".** **v3 stops there.** A cross-aware system tier would change pinned files (as v2's G3 support did), so it is not an allowed change under v3. Opening the holdout for X1 is a **v4**, which carries X1 frozen as run and adds the tier as its stated change. None is planned before #17.
+- Opening the holdout needs G3, the system tier (v2 §6). The system tier cannot serve a cross-schema model (`m04.transforms.v2`). The adapter accepts that schema, but the live path builds only `m04.transforms.v1` snapshots, so the engine's `predict` refuses it (`snapshot_problem`). No live path calls `cross_snapshot`. The adapter also refuses X1's `k550` label (`lightgbm_native.py`: the label must be `LABEL_VERSION`, `m07.labels.tb.v2`), as it refused v2's.
+- **So the best possible v3 outcome is "walk-forward pass, holdout closed".** **v3 stops there.** A cross-aware system tier would change pinned files (v2 allowed G3 support as a change but never built it), so it is not an allowed change under v3. It needs both k-versioned label support and a cross snapshot. Opening the holdout for X1 is a **v4**, which carries X1 frozen as run and adds the tier as its stated change. None is planned before #17.
 - Under that v4, **holdout cross data is imported only by the recorded opening step**, never before. The holdout is then filtered to the same subset rule, which shrinks the trade count by the holdout's own drop rate.
-- **v4's power check cannot read that rate, so it is sized without it.** Proposed for v4, stated now: the holdout's trade estimate is cut by the highest drop rate measured on scored test folds 1–19 at the v3 hash (estimate 3.9%). Fold 20's 61.9% is excluded because it comes from HistData's real 2023 gap. **This is an assumption:** that the holdout era has no gap of that size. v4 must pre-register how it checks that without reading holdout prices or labels (a bar count, for example), before its power check. The rate measured at opening is reported. It cannot pass a power check after the fact, and a shortfall is reported as a v4 limit.
+- **v4's power check cannot read that rate, so it is sized without it.** Proposed for v4, stated now: the holdout's trade estimate is cut by the highest drop rate measured on scored test folds 1–19 at the re-export (§6 step 4; the estimate over folds 0–19 is at most 3.9%). Fold 20's 61.9% is excluded because it comes from HistData's real 2023 gap. **This is an assumption:** that the holdout era has no gap of that size. v4 must pre-register how it checks that without reading holdout prices or labels (a bar count, for example), before its power check. The rate measured at opening is reported. It cannot pass a power check after the fact, and a shortfall is reported as a v4 limit.
 
 ## 5. Power and the expected outcome (estimates, recomputed at hash time)
 
 **Method (estimate; v2's FLAT 49.3% and cost/d 0.095 are assumed to hold on the subset, which §6 step 5 checks):** v2's `2026-11-29-m04-protocol-v2-calc.py` functions, with v2's n_eff figures scaled by the subset share 0.9585: pooled 4,346 → about 4,166; direction rows 2,206 → about 2,114; median per window 226.5 → about 217.
-- The run used `numpy` seed 141. An independent re-run agrees to within about ±0.03.
+- These are Monte Carlo estimates. An independent re-run agrees to within about ±0.03; the committed calc with its pinned seed (§6 step 7) makes them reproducible.
 - **Uniform scaling is an assumption.** At the hash, the measured n_eff replaces it, through a committed calc with a pinned seed and a test, as v2's has.
 
 **G1b power** (v2's figures were 0.89 at 0.56 and 0.98 at 0.58):
@@ -159,23 +159,26 @@ The two outcomes:
 ## 6. Steps before the hash (model-free), each posted on #132
 
 1. **Finish #225:**
-   - item 10, the doc nits;
+   - item 10, the doc nits (done, #228);
    - item 11, the superseding note, which is §7 here;
-   - **`cross_coverage.py` reports None counts per key,** not only per symbol;
-   - **`stops` and `wins` in `app/learning/v3_gates.py`, test-first** (§4, PR #229);
-   - **the positive control's injection script takes the target key as a parameter.** It is a copy of `m04-v2-runs/positive_control.py` under `docs/research/m04-protocol-v3/`, because v2's run folder stays frozen.
+   - **`cross_coverage.py` reports None counts per key,** not only per symbol (done, #228);
+   - **`stops` and `wins` in `app/learning/v3_gates.py`, test-first** (§4; #229 merged, #231 in review);
+   - **the positive control's injection script takes the target key as a parameter** (#232 in review). It is a copy of `m04-v2-runs/positive_control.py` under `docs/research/m04-protocol-v3/`, because v2's run folder stays frozen.
 2. **Gold reader:**
    - Gold's `transform_from_store`, and the other `bars(limit=…)` readers, still select by `available_at` (the review of #226).
-   - **Deferral proposed, with its reason posted on #225 before the pin.** A fresh import has no late backfill, so ties should not arise. **That is checked, not assumed:** this step commits a store check (`scripts/store_order_check.py`, test-first), which is pinned in step 3 and run in step 4. It runs over all three symbols and checks strict monotonicity: it must return 0 rows for (symbol, timeframe) pairs where a bar with a later `open_time` has an `available_at` ≤ that of any bar with an earlier `open_time`. A tie anywhere in the history counts, because one can straddle a `LIMIT` boundary in `bars()`. A test covers a tie in the middle. If it does not return 0 in step 4, the work stops, the reader fix lands, and the pin is taken again. Step 4's v1-hash check also stops the work if gold bytes change.
+   - **Deferral proposed, with its reason posted on #225 before the pin.** A fresh import has no late backfill, so ties should not arise. **That is checked, not assumed:** this step commits a store check (`scripts/store_order_check.py`, test-first; done, #230), which is pinned in step 3 and run in step 4. It runs over all three symbols and checks strict monotonicity: it must return 0 rows for (symbol, timeframe) pairs where a bar with a later `open_time` has an `available_at` ≤ that of any bar with an earlier `open_time`. A tie anywhere in the history counts, because one can straddle a `LIMIT` boundary in `bars()`. A test covers a tie in the middle. If it does not return 0 in step 4, the work stops, the reader fix lands, and the pin is taken again. Step 4's v1-hash check also stops the work if gold bytes change.
    - If the deferral is not accepted on review, the fix lands here, before the pin. Step 4 then re-checks the v1 hash.
 3. **Pin the code base at main after steps 1–2.** The record (`docs/research/m04-protocol-v3/build.py`, as in v2) pins the sha256 of each of these repo paths, read at the pin commit (`git show <pin>:<path>`), not from a later working tree:
    - `backend/app/learning/`: `export.py`, `labels.py`, `trainer.py`, `walkforward.py`, `v2_gates.py`, `v3_gates.py`, `evaluation.py`;
    - `backend/app/prediction/`: `adapters/lightgbm_native.py`, `transforms.py`, `cross_market.py`;
    - `backend/app/market_data/`: `store.py`, `histdata.py`, `sources.py`;
-   - `backend/app/core/bet.py` (the cost constants) and `backend/app/validation/claimstats.py`;
-   - `scripts/`: `walkforward.py`, `cross_subset.py`, `cross_coverage.py`, `histdata_import.py`, `store_order_check.py`;
-   - `docs/research/m04-protocol-v3/`: `measure_neff.py` (copied from v2's folder; changed only if the subset needs it), `positive_control.py`, `b0s.json`, `x1.json`, `aa.json`, `aa2.json`, `aa3.json`, and the calc with its pinned seed;
-   - this document, **pinned separately, in its final form.** The code paths above are read at the step-3 pin commit. This document is read at the step-7 commit, which becomes `V3_COMMIT`. `build.py` runs at step 7, after §5 has been recomputed from steps 5–6, so neither pin is stale. A change to this document after step 7 is a new version.
+   - `backend/app/core/bet.py` (the cost constants), `backend/app/validation/claimstats.py` and `backend/app/validation/viability.py`;
+   - `scripts/`: `walkforward.py`, `cross_subset.py`, `cross_coverage.py`, `histdata_import.py`, `store_order_check.py`, `viability.py`;
+   - `docs/research/m04-protocol-v3/`: `positive_control.py`, `b0s.json`, `x1.json`, `x1_debug.json`, `aa.json`, `aa2.json`, `aa3.json`.
+
+   **Pinned at step 7 instead**, because steps 5–6 produce or may change them: `measure_neff.py` (copied from v2's folder; changed only if the subset needs it), the measured n_eff JSON, the calc with its pinned seed, and this document in its final form. They are read at the step-7 commit, which becomes `V3_COMMIT`. `build.py` runs at step 7, after §5 has been recomputed from step 5, so no pin is stale.
+
+   **No step-3 path may differ between the step-3 and step-7 commits** (the pin test checks this). Counted runs run from a clean worktree at `V3_COMMIT`. A change to this document after step 7 is a new version.
 4. **Re-export at the pin, on a fresh VM.**
    - **Each of these checks must hold. If any one fails, work stops and nothing is hashed** (declaration 2, item 5):
      - the v1 export's hash is `e8cc4ed4…`;
@@ -194,7 +197,10 @@ The two outcomes:
    - **These are reported, not gated, and no rule moves on them.** The break-even hit of v2 §6 and §5's powers are recomputed from them.
    - Then measure n_eff on the subset once (it covers both arms, §3), record the thin windows, and recompute §5 from the measured values.
 6. **Run the positive control** (§4).
-7. **Hash.** First an independent review of the final draft. The hash is then posted on #132, in the research index and in the run log.
+7. **Hash.**
+   - **First, precondition 1 is decided** (header), with the advisor and with #184's state in view, and the decision is posted on #132. If it is not met, nothing is hashed and nothing counted runs.
+   - Then an independent review of the final draft.
+   - The hash is then posted on #132, in the research index and in the run log.
 
 **After the hash, one kind of change is allowed:** a logged bug fix (v1 §8.1), applied to B0s, X1 and the three A/A twins alike, with an erratum on #132. Anything else is a v4. The record gets a pin test at v3's own record commit (`V3_COMMIT`, read with `git show`, as `test_protocol_v2_record.py` does for v2). Any pinned file that differs from its pin fails that test.
 
