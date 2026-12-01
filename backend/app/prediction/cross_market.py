@@ -45,7 +45,9 @@ __all__ = [
     "cross_from_store",
     "cross_keys",
     "cross_snapshot",
+    "cross_symbol",
     "is_cross_key",
+    "missing_cross_keys",
     "missing_cross_symbols",
 ]
 
@@ -77,9 +79,19 @@ def is_cross_key(name: str) -> bool:
     return name.startswith("X.")
 
 
+def missing_cross_keys(features: Mapping[str, object]) -> list[str]:
+    """The cross features absent or None in `features`, in `cross_keys()` order."""
+    return [k for k in cross_keys() if features.get(k) is None]
+
+
+def cross_symbol(key: str) -> str:
+    """The symbol a cross key belongs to (`X.<SYMBOL>.<TF>.<name>`)."""
+    return key.split(".")[1]
+
+
 def missing_cross_symbols(features: Mapping[str, object]) -> set[str]:
     """The cross symbols with any of their features absent or None in `features`."""
-    return {k.split(".")[1] for k in cross_keys() if features.get(k) is None}
+    return {cross_symbol(k) for k in missing_cross_keys(features)}
 
 
 def _slots_back(bars: Sequence[CandleClosed], slots: int, schedule: SessionSchedule | None,

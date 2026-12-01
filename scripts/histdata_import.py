@@ -48,8 +48,8 @@ SOURCES = {
     "XAGUSD": "histdata-xagusd-eudst",  # data-only cross-market (#215)
     "EURUSD": "histdata-eurusd-eudst",  # data-only cross-market (#215)
 }
-"""The source key each `--symbol` imports under. All three use the #193 clock, verified per
-symbol by price against Dukascopy (#215)."""
+"""The source key each `--symbol` imports under. All three use the #193 clock (evidence in
+`app.market_data.histdata`)."""
 
 
 def periods(start_year: int, end_year: int, today: datetime) -> list[Period]:
