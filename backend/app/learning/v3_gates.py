@@ -12,11 +12,14 @@ bootstrapped with `RUN_SEED`.
 `check_counted` on both. `no_edge` itself checks neither run settings, rows nor config, and
 reads a NaN expectancy as "has money", so `stops` also refuses a non-finite expectancy.
 
-Both functions raise `ValueError` for a malformed result (a missing or mistyped field), so
-a caller has one refusal to handle; a call with the wrong arguments stays a `TypeError`.
-`stops` needs B0s's result too, to check X1's identity, so a malformed B0s refuses outcome 1.
-A NaN direction-skill LB is weak in both outcomes (v2's `no_edge` reading), so such an X1
-neither stops nor wins.
+Both functions raise `ValueError` for a malformed result: a missing or mistyped field that
+a rule reads (a thin input's expectancy is not read, so it is not checked). A caller has
+one refusal to handle; a call with the wrong arguments stays a `TypeError`. The catch is
+broad on purpose: any `KeyError`, `TypeError` or `AttributeError` inside fails closed as a
+refusal, never as a verdict. `stops` needs B0s's result too, to check X1's identity, so a
+malformed B0s refuses outcome 1. A NaN direction-skill LB is weak in both outcomes (v2's
+`no_edge` reading): such an X1 stops if it also has no economic edge, and otherwise neither
+stops nor wins (outcome 3).
 
 `wins(candidate, comparator, twins, comparator_hash=, rows_sha256=)` is outcome 2:
 - **Refuses** (`ValueError`) inputs that are not the pre-registered comparison:
@@ -27,7 +30,7 @@ neither stops nor wins.
   - a twin off B0s's config or off its pinned seed set (`AA_SEEDS`), or not exactly three;
   - an input that fails `check_counted`;
   - an input with at least `MIN_TRADES` trades and no finite expectancy, or a candidate
-    whose direction-skill LB is not a finite number.
+    whose direction-skill LB is infinite or not a number (NaN is read as weak, above).
 - **Floor branch** (B0s has at least `MIN_TRADES` trades): X1's proxy expectancy must beat
   B0s's through `compare_to_floor` at f = max(`aa_noise_floor` of the seed sets among B0s
   and the twins with at least `MIN_TRADES` trades, `MIN_FLOOR`); with fewer than two such
@@ -84,9 +87,14 @@ def _trades(result: dict[str, Any]) -> int:
 
 
 def _finite(value: Any, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
-        raise ValueError(f"{what} is not a finite number")
-    return float(value)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"{what} is not a number")
+    try:
+        if math.isfinite(value):
+            return float(value)
+    except OverflowError:  # an int too large for a float
+        pass
+    raise ValueError(f"{what} is not a finite number")
 
 
 def _expectancy(result: dict[str, Any]) -> float:
