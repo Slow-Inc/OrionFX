@@ -1,7 +1,7 @@
 # M04 training protocol v3 (DRAFT, unhashed): the cross-market arm at H1×12
 
 - **Status:** PROPOSED, unhashed draft (2026-11-30). **Not hashed. Nothing counted has run, and nothing counted runs until all three of these hold:**
-  1. the owner affirmatively acknowledges option A on #132 (`2026-11-29-m04-v3-proposal.md` §1). Silence is not consent. **Status, 2026-12-01: open.** Asked on #132, the owner referred the question to the advisor in chat ("ถาม advisor สิ ถามผมทำไม"). The agent and the advisor chose A, recorded agent-written on #132 (comment 7299610210). That record is not the owner's acknowledgement, and whether the referral satisfies this precondition is decided once, as the first part of §6 step 7, with ADR 0002 (#184) in view;
+  1. the owner affirmatively acknowledges option A on #132 (`2026-11-29-m04-v3-proposal.md` §1). Silence is not consent. **Status, 2026-12-01: open.** Asked on #132, the owner referred the question to the advisor in chat ("ถาม advisor สิ ถามผมทำไม"). The agent and the advisor chose A, recorded agent-written on #132 (comment 7299610210). That record is not the owner's acknowledgement. The precondition stays open until the owner's acknowledgement is on #132; §6 step 7 checks it first, with ADR 0002 (#184)'s state recorded;
   2. the pre-hash steps in §6 are done and posted on #132;
   3. the hashed record exists.
 - **Every number from data in this draft is an estimate.** It comes from an export at main `af86db5`, before #226 (#217, https://github.com/Slow-Inc/OrionFX/issues/217#issuecomment-7279874167). v3's counted data is exported again at its pinned commit (§6). No model has been trained on 2010–2023 for v3.
@@ -156,7 +156,7 @@ The two outcomes:
 - To break even, the cross features would have to lift direction to about the 59% conditional hit of v2 §6.
 - **The likeliest terminal states are "no edge" and "no confirmed edge".** Even a pass stops at "holdout closed" (§4). Each is a complete result, and none moves a target.
 
-## 6. Steps before the hash (model-free), each posted on #132
+## 6. Steps before the hash (none counted; only step 6 trains a model, on the debug window), each posted on #132
 
 1. **Finish #225:**
    - item 10, the doc nits (done, #228);
@@ -188,7 +188,7 @@ The two outcomes:
    - **Before the hash (step 7), on the estimate:** `scripts/cross_subset.py` is run on the existing `5ec0aa55…` file, and the result must be `b17f0f14…` (the estimate was built by a standalone filter). The result is posted on #132.
    - A "stop" before the hash means the draft is revised and the step re-run. It does not abandon v3.
    - **Expected hashes, exact:** the v2x hash is `5ec0aa55…` and the subset hash is `b17f0f14…`. **Any other hash stops the work**, whatever its cause (a fresh cross re-import, a library version, a code change).
-     - Why exact: the only export-path change since `af86db5` is #226's cross reader, which picks bars by `open_time` (`newest_by_open`) instead of by `available_at`. On a store where the ordering check returns 0 rows for all three symbols, both orders pick the same bars, so the bytes cannot move. If step 2's gold-reader fix lands, the same argument covers it.
+     - Why exact (checked by `git diff af86db5 <pin> -- backend/app scripts` at the re-export, posted on #132; the 2026-12-01 independent review found only docstring and comment changes besides this one): the only export-path change since `af86db5` is #226's cross reader, which picks bars by `open_time` (`newest_by_open`) instead of by `available_at`. On a store where the ordering check returns 0 rows for all three symbols, both orders pick the same bars, so the bytes cannot move. If step 2's gold-reader fix lands, the same argument covers it.
      - The v1 check covers gold bytes only; this one covers the cross bytes.
    - Then report coverage with None counts per key, build the subset with `scripts/cross_subset.py`, and record its sha256 as the counted data.
 5. **Viability on the subset (model-free), then n_eff.**
@@ -198,7 +198,7 @@ The two outcomes:
    - Then measure n_eff on the subset once (it covers both arms, §3), record the thin windows, and recompute §5 from the measured values.
 6. **Run the positive control** (§4).
 7. **Hash.**
-   - **First, precondition 1 is decided** (header), with the advisor and with #184's state in view, and the decision is posted on #132. If it is not met, nothing is hashed and nothing counted runs.
+   - **First, precondition 1 is checked** (header): the owner's acknowledgement of option A must be on #132; #184's state is recorded with the check. If it is not met, nothing is hashed and nothing counted runs.
    - Then an independent review of the final draft.
    - The hash is then posted on #132, in the research index and in the run log.
 
