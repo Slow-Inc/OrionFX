@@ -176,7 +176,7 @@ The two outcomes:
 
    The test asserts that the pinned set equals the computed closure, so a new import into a pinned path fails CI until the pin is re-taken. An earlier hand-made list of 29 paths missed 43 imported modules (the 2026-12-01 independent review). Third-party versions are pinned through `uv.lock` and `pyproject.toml`, which are in the pin; LightGBM's, the one each result records, is also checked: `v3_gates.check_counted` refuses any result whose `run.lightgbm` is not `LIGHTGBM_VERSION` (4.7.0, the version `uv.lock` pins).
 
-   **Pinned at step 7 instead**, because steps 5–6 produce or may change them: `measure_neff.py` (copied from v2's folder; changed only if the subset needs it), the measured n_eff JSON, the calc with its pinned seed, and this document in its final form. They are read at the step-7 commit, which becomes `V3_COMMIT`. `build.py` runs at step 7, after §5 has been recomputed from step 5, so no pin is stale.
+   **Pinned at step 7 instead**, because steps 5–6 produce or may change them: `measure_neff.py` (copied from v2's folder; it also refuses if B0s's and X1's per-window n_eff differ), the measured n_eff JSON, `subset_viability.py` with its two output JSONs (baseline and subset, each with its `rows_sha256`), the calc with its pinned seed, and this document in its final form. They are read at the step-7 commit, which becomes `V3_COMMIT`. `build.py` runs at step 7, after §5 has been recomputed from step 5, so no pin is stale.
 
    **No step-3 path may differ between the step-3 and step-7 commits** (the pin test checks this). Counted runs run from a clean worktree at `V3_COMMIT`. A change to this document after step 7 is a new version.
 4. **Re-export at the pin, on a fresh VM.**
@@ -193,7 +193,7 @@ The two outcomes:
    - Then report coverage with None counts per key, build the subset with `scripts/cross_subset.py`, and record its sha256 as the counted data.
 5. **Viability on the subset (model-free), then n_eff.**
    - The subset is not a uniform sample (§2), so §5's figures, which assume v2's shares, are re-derived.
-   - On the subset's rows, per year and over the scored windows: the label shares (UP/DOWN/FLAT), the direction-row share, and the median stressed cost/d, by the v2 viability path (`app.validation.viability`).
+   - By `docs/research/m04-protocol-v3/subset_viability.py`, run twice on the same definitions: on the full v2x export (the baseline) and on the subset, so the difference is the subset filter alone. Per year, per scored window (keyed by model fold) and pooled: the label shares (UP/DOWN/FLAT), the no-label rate, the direction-row share, and the median stressed cost/d. Its cost/d equals v2's `app.validation.viability` definition (d = k × ATR), but over labelled export rows; v2's era figures, from the store over every decision point, are context, not the baseline.
    - **These are reported, not gated, and no rule moves on them.** The break-even hit of v2 §6 and §5's powers are recomputed from them.
    - Then measure n_eff on the subset once (it covers both arms, §3), record the thin windows, and recompute §5 from the measured values.
 6. **Run the positive control** (§4).
