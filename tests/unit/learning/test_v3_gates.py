@@ -14,6 +14,7 @@ from app.learning.v3_gates import (
     B0S_SEEDS,
     MIN_FLOOR,
     RUN_SEED,
+    TWINS,
     check_counted,
     seed_free_hash,
     stops,
@@ -120,7 +121,9 @@ def test_x1_needs_300_trades_and_a_positive_direction_lower_bound() -> None:
         "fallback_twin_no_expectancy", "nan_expectancy", "prefixed_rows",
         "prefixed_rows_everywhere", "exactly_300_no_expectancy", "fallback_daily_none",
         "comparator_other_config", "comparator_rows", "comparator_debug", "direction_inf",
-        "direction_none",
+        "direction_none", "resamples", "floor_resamples", "no_run", "bool_expectancy",
+        "no_ev_proxy", "no_config", "both_reseeded", "fallback_x1_nan_expectancy",
+        "ev_proxy_none", "run_not_a_dict", "inf_trades", "bool_trades",
     ],
 )  # fmt: skip
 def test_wins_refuses_wrong_inputs(breaks: str) -> None:
@@ -183,6 +186,32 @@ def test_wins_refuses_wrong_inputs(breaks: str) -> None:
         cand["direction_skill"]["lower"] = math.inf
     elif breaks == "direction_none":
         cand["direction_skill"]["lower"] = None
+    elif breaks == "resamples":
+        aa[0]["run"]["resamples"] = 1
+    elif breaks == "floor_resamples":
+        cand["run"]["floor_resamples"] = 1
+    elif breaks == "no_run":
+        del aa[1]["run"]
+    elif breaks == "bool_expectancy":
+        aa[2]["ev_proxy"]["expectancy"] = True
+    elif breaks == "no_ev_proxy":
+        del aa[2]["ev_proxy"]
+    elif breaks == "both_reseeded":  # X1 and B0s re-drawn together: only B0s's seed pin refuses
+        for r in (cand, b0s):
+            r["config"]["seeds"] = [6, 7, 8, 9, 10]
+    elif breaks == "fallback_x1_nan_expectancy":
+        b0s["ev_proxy"]["trades"] = 10
+        cand["ev_proxy"]["expectancy"] = math.nan
+    elif breaks == "ev_proxy_none":
+        cand["ev_proxy"] = None
+    elif breaks == "run_not_a_dict":
+        cand["run"] = []
+    elif breaks == "inf_trades":
+        cand["ev_proxy"]["trades"] = math.inf
+    elif breaks == "bool_trades":
+        aa[0]["ev_proxy"]["trades"] = True
+    elif breaks == "no_config":
+        del cand["config"]
     elif breaks == "fallback_daily_none":
         b0s["ev_proxy"]["trades"] = 10
         cand["ev_proxy"]["daily_pnl_mean"]["lower"] = None
@@ -221,7 +250,7 @@ def test_two_qualifying_sets_use_the_noise_floor() -> None:
 
 
 def test_the_pinned_seeds_and_bootstrap_seed() -> None:
-    assert B0S_SEEDS == [1, 2, 3, 4, 5] and RUN_SEED == 132
+    assert B0S_SEEDS == (1, 2, 3, 4, 5) and RUN_SEED == 132
     assert all(not set(a) & set(b) for i, a in enumerate([B0S_SEEDS, *AA_SEEDS])
                for b in [B0S_SEEDS, *AA_SEEDS][i + 1 :])  # fmt: skip
 
@@ -253,20 +282,89 @@ def test_the_fallback_still_needs_x1_at_300_trades() -> None:
     assert got["branch"] == "fallback" and got["floor"] is None and not got["wins"]
 
 
-def test_outcome_1_stops_only_on_a_counted_x1_result() -> None:
-    """`no_edge` checks no run settings or rows, so `stops` guards it as `wins` does."""
-    cand, _, _ = _arms(expectancy=-0.1, direction_lower=-0.01)
-    assert stops(cand, rows_sha256=ROWS)
-    assert not stops(_arms(expectancy=0.2)[0], rows_sha256=ROWS)
-    for bad in ("debug", "rows", "seed"):
+def _stops(cand: dict[str, Any], b0s: dict[str, Any]) -> bool:
+    return stops(cand, b0s, comparator_hash=seed_free_hash(_arms()[1]), rows_sha256=ROWS)
+
+
+def test_outcome_1_stops_only_on_a_counted_pre_registered_x1() -> None:
+    """`no_edge` checks no run settings, rows or config, so `stops` guards it as `wins` does."""
+    cand, b0s, _ = _arms(expectancy=-0.1, direction_lower=-0.01)
+    assert _stops(cand, b0s)
+    assert not _stops(_arms(expectancy=0.2)[0], b0s)
+    for bad in (
+        "debug",
+        "rows",
+        "seed",
+        "b0s_as_x1",
+        "reseeded",
+        "nan",
+        "no_run",
+        "no_rows",
+        "both_reseeded",
+    ):
         c = copy.deepcopy(cand)
         if bad == "debug":
             c["run"]["debug"] = True
         elif bad == "rows":
             c["rows_sha256"] = "b" * 64
-        else:
+        elif bad == "seed":
             c["run"]["seed"] = 7
+        elif bad == "b0s_as_x1":
+            c = copy.deepcopy(b0s)
+        elif bad == "reseeded":
+            c["config"]["seeds"] = [99, 98, 97, 96, 95]
+        elif bad == "nan":  # no_edge alone would read NaN as "has money"
+            c["ev_proxy"]["expectancy"] = math.nan
+        elif bad == "no_run":
+            del c["run"]
+        elif bad == "both_reseeded":
+            c["config"]["seeds"] = [6, 7, 8, 9, 10]
+            b = copy.deepcopy(b0s)
+            b["config"]["seeds"] = [6, 7, 8, 9, 10]
+            with pytest.raises(ValueError):
+                _stops(c, b)
+            continue
+        else:
+            del c["rows_sha256"]
         with pytest.raises(ValueError):
-            stops(c, rows_sha256=ROWS)
+            _stops(c, b0s)
     with pytest.raises(ValueError):
         check_counted(cand, rows_sha256="sha256:" + ROWS)
+
+
+def test_a_thin_twin_leaves_the_floor_and_the_rest_still_blocks() -> None:
+    """X1 beats B0s, but by less than the floor of the three qualifying sets."""
+    cand, b0s, aa = _arms()
+    aa[0]["ev_proxy"]["expectancy"] = 0.20  # widens the floor
+    aa[2]["ev_proxy"]["trades"] = 299
+    values = [0.10, 0.20, 0.09]
+    floor = aa_noise_floor(values)
+    cand["ev_proxy"]["expectancy"] = 0.10 + floor - 1e-6
+    got = _wins(cand, b0s, aa)
+    assert got["floor_sets"] == 3 and got["floor"] == pytest.approx(floor) and not got["wins"]
+    cand["ev_proxy"]["expectancy"] = 0.10 + floor + 1e-6
+    assert _wins(cand, b0s, aa)["wins"]
+
+
+def test_the_pinned_values() -> None:
+    assert TWINS == {"aa": (6, 7, 8, 9, 10), "aa2": (11, 12, 13, 14, 15),
+                     "aa3": (16, 17, 18, 19, 20)}  # fmt: skip
+    assert MIN_FLOOR == 0.020
+
+
+def test_a_nan_direction_lb_is_weak_in_both_outcomes() -> None:
+    """v2's `no_edge` reads a NaN direction LB as weak; `wins` reads it as not > 0, so a NaN
+    X1 neither stops nor wins, which is outcome 3."""
+    cand, b0s, aa = _arms(expectancy=1.0, direction_lower=math.nan)
+    assert not _stops(cand, b0s)
+    assert not _wins(cand, b0s, aa)["wins"]
+
+
+def test_a_misused_call_stays_a_type_error() -> None:
+    cand, _, _ = _arms()
+    with pytest.raises(TypeError):
+        stops(cand, rows_sha256=ROWS)  # type: ignore[call-arg]
+
+
+def test_the_pinned_seeds_are_immutable() -> None:
+    assert isinstance(B0S_SEEDS, tuple) and all(isinstance(s, tuple) for s in AA_SEEDS)
