@@ -3,6 +3,7 @@
 import copy
 import json
 import math
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -426,5 +427,6 @@ def test_an_off_version_lightgbm_is_refused(version: str | None) -> None:
 
 
 def test_the_pinned_lightgbm_is_the_locked_one() -> None:
-    lock = (Path(__file__).parents[3] / "uv.lock").read_text(encoding="utf-8")
-    assert f'name = "lightgbm"\nversion = "{LIGHTGBM_VERSION}"' in lock
+    lock = tomllib.loads((Path(__file__).parents[3] / "uv.lock").read_text(encoding="utf-8"))
+    versions = {p["version"] for p in lock["package"] if p["name"] == "lightgbm"}
+    assert versions == {LIGHTGBM_VERSION}

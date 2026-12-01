@@ -78,7 +78,7 @@ STEP3_PINNED = {
     "docs/research/m04-protocol-v3/aa2.json": "f40e1a1c7539dc1413e1526436c549c373dfb63d526a638dec340528a7ca2d27",
     "docs/research/m04-protocol-v3/aa3.json": "79a25b5325bec1f8b2c7b0cea25e9aff1b472be1f3c4fcca848c372b8c8f68de",
     "docs/research/m04-protocol-v3/b0s.json": "b11b0d640f2db0157fe65f325571a8a07454aa37e0267597fbb2667b9400229f",
-    "docs/research/m04-protocol-v3/pin_closure.py": "59736af47c1750ca69846dbdbbef752c16b7ecbe7d69cbaff465180057bcb6c9",
+    "docs/research/m04-protocol-v3/pin_closure.py": "6b367f5e9ed0dfdeae76e0dd57bfca95ee4d395fe5736644b0ae13b8e914ba4e",
     "docs/research/m04-protocol-v3/positive_control.py": "68eba42a5738c462b232ea2acea136ad1f1b410fb191bee316b54a867922c951",
     "docs/research/m04-protocol-v3/x1.json": "72c185e095c3e58658e0c97d654df39865ecb3ec8bb9ca39fbe1821f524adb8e",
     "docs/research/m04-protocol-v3/x1_debug.json": "84671ee766c330c17949c7392b589533b4ec2352697c8e6b11d1852b9826a91c",
@@ -105,5 +105,5 @@ STEP3_PINNED = {
     "scripts/store_order_check.py": "e9f2cbe1bddafd366bb6cfaf909998407ee89883bdb14299ba63abdbf93937f1",
     "scripts/viability.py": "fa2a65e7418f77c5f6dcb8782af076b18f1fb8a460fc1bc3c0921a0217112359",
     "scripts/walkforward.py": "c21c62be6d1e0fdc556ebd0bcd0b7b3f9e8b770de3f9c690d004efc64b338178",
-    "tests/unit/validation/test_protocol_v3_pins.py": "b5b8c3c571ed3138995aa05b737b0dbfe7fe196149d8006a00894e2351879ebd",
+    "tests/unit/validation/test_protocol_v3_pins.py": "0df8b7e829b4694bcbbd73d282fcab6ce58772177c2f62d457336534556da9ff",
 }

@@ -54,3 +54,21 @@ def test_main_prints_the_pinned_digests(capsys: pytest.CaptureFixture[str]) -> N
 def test_the_guard_is_pinned() -> None:
     assert {"docs/research/m04-protocol-v3/pin_closure.py",
             "tests/unit/validation/test_protocol_v3_pins.py"} <= set(PINS)  # fmt: skip
+
+
+def test_an_in_repo_import_outside_app_fails_the_closure(tmp_path: Path) -> None:
+    closure = runpy.run_path(str(V3 / "pin_closure.py"))
+    (tmp_path / "helper.py").write_text("X = 1\n", encoding="utf-8")
+    f = tmp_path / "uses_helper.py"
+    f.write_text("import helper\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="outside app"):
+        closure["_imports"](f)
+
+
+def test_a_function_level_import_is_followed(tmp_path: Path) -> None:
+    closure = runpy.run_path(str(V3 / "pin_closure.py"))
+    f = tmp_path / "late.py"
+    f.write_text("def g():\n    from app.core.time import utc_iso\n    return utc_iso\n",
+                 encoding="utf-8")  # fmt: skip
+    got = {p.relative_to(ROOT).as_posix() for p in closure["_imports"](f)}
+    assert "backend/app/core/time.py" in got

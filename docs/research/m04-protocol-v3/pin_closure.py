@@ -4,8 +4,9 @@
 - the entry points a counted v3 run, its export or its decision executes (`ENTRIES`);
 - the transitive closure of every in-repo `app.*` module they import, at any depth and
   anywhere in a file (function-level imports included), with each package's `__init__.py`.
-  The scan is static, so a relative import or a dynamic one (`importlib.import_module`,
-  `__import__`) raises rather than escaping the pin: the pin fails closed. The entry
+  The scan is static, so a relative import, a dynamic one (`importlib.import_module`,
+  `__import__`) or an absolute import of an in-repo module outside `app.*` raises rather than
+  escaping the pin: the pin fails closed. The entry
   points themselves are listed by hand (`ENTRIES`);
 - the committed configs (`CONFIGS`), every migration (since `migrate` builds the store),
   and the guard itself (`GUARDS`).
@@ -51,6 +52,15 @@ def _module_file(dotted: str) -> Path | None:
     return None
 
 
+def _in_repo(top: str, importer: Path) -> bool:
+    """Whether a top-level import name resolves to a file or package in this repo (next to
+    the importer, or at the repo root) rather than to the standard library or a package."""
+    for base in (importer.parent, ROOT, ROOT / "scripts"):
+        if (base / f"{top}.py").is_file() or (base / top / "__init__.py").is_file():
+            return True
+    return (ROOT / top).is_dir() and top not in {"backend"}
+
+
 def _imports(path: Path) -> set[Path]:
     """The `app.*` module files `path` imports, with the packages that load on the way."""
     out: set[Path] = set()
@@ -69,6 +79,9 @@ def _imports(path: Path) -> set[Path]:
             raise ValueError(f"dynamic import in {path}: the static closure cannot follow it")
         for name in names:
             if name != "app" and not name.startswith("app."):
+                top = name.split(".")[0]
+                if _in_repo(top, path):  # run, but not followed: refused, not left unpinned
+                    raise ValueError(f"in-repo import {name!r} in {path} is outside app.*")
                 continue
             parts = name.split(".")
             for i in range(1, len(parts) + 1):  # app, app.x, app.x.y: each package loads
