@@ -90,11 +90,12 @@ def _finite(value: Any, what: str) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError(f"{what} is not a number")
     try:
-        if math.isfinite(value):
-            return float(value)
+        number = float(value)
     except OverflowError:  # an int too large for a float
-        pass
-    raise ValueError(f"{what} is not a finite number")
+        raise ValueError(f"{what} is not a finite number") from None
+    if not math.isfinite(number):
+        raise ValueError(f"{what} is not a finite number")
+    return number
 
 
 def _expectancy(result: dict[str, Any]) -> float:

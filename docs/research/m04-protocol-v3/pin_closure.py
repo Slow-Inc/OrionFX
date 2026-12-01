@@ -1,0 +1,88 @@
+"""The file set v3's step-3 pin must cover (draft §6 step 3), computed, not listed by hand.
+
+`pinned_paths()` is:
+- the entry points a counted v3 run, its export or its decision executes (`ENTRIES`);
+- the transitive closure of every in-repo `app.*` module they import, at any depth and
+  anywhere in a file (function-level imports included), with each package's `__init__.py`;
+- the committed configs (`CONFIGS`) and every migration, since `migrate` builds the store.
+
+`tests/unit/validation/test_protocol_v3_pins.py` asserts `set(STEP3_PINNED) ==
+set(pinned_paths())`, so an import added later to a pinned path fails CI until the pin is
+re-taken. Run `uv run python docs/research/m04-protocol-v3/pin_closure.py` to print the
+digests for `step3_pins.py`.
+"""
+
+import ast
+import hashlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+APP = ROOT / "backend" / "app"
+V3 = "docs/research/m04-protocol-v3/"
+ENTRIES = (
+    "scripts/walkforward.py",
+    "scripts/cross_subset.py",
+    "scripts/cross_coverage.py",
+    "scripts/histdata_import.py",
+    "scripts/store_order_check.py",
+    "scripts/viability.py",
+    V3 + "positive_control.py",
+    "backend/app/learning/v3_gates.py",
+)
+CONFIGS = tuple(V3 + n for n in ("b0s.json", "x1.json", "x1_debug.json", "aa.json",
+                                 "aa2.json", "aa3.json", "pin_closure.py"))  # fmt: skip
+"""The configs, and this file itself, so the rule that computes the pin is pinned too."""
+
+
+def _module_file(dotted: str) -> Path | None:
+    """The file of an `app.*` module, or None if `dotted` is not a module (an attribute)."""
+    parts = dotted.split(".")[1:]
+    base = APP.joinpath(*parts)
+    if base.with_suffix(".py").is_file():
+        return base.with_suffix(".py")
+    if (base / "__init__.py").is_file():
+        return base / "__init__.py"
+    return None
+
+
+def _imports(path: Path) -> set[Path]:
+    """The `app.*` module files `path` imports, with the packages that load on the way."""
+    out: set[Path] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        names: list[str] = []
+        if isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
+        for name in names:
+            if name != "app" and not name.startswith("app."):
+                continue
+            parts = name.split(".")
+            for i in range(1, len(parts) + 1):  # app, app.x, app.x.y: each package loads
+                f = _module_file(".".join(parts[:i]))
+                if f is not None:
+                    out.add(f)
+    return out
+
+
+def pinned_paths() -> list[str]:
+    seen: set[Path] = set()
+    todo = [ROOT / e for e in ENTRIES]
+    while todo:
+        f = todo.pop()
+        if f in seen:
+            continue
+        seen.add(f)
+        todo.extend(_imports(f) - seen)
+    migrations = sorted((ROOT / "migrations").glob("*.sql"))
+    files = {p.relative_to(ROOT).as_posix() for p in (*seen, *migrations)}
+    return sorted(files | set(CONFIGS))
+
+
+def main() -> None:
+    for p in pinned_paths():
+        print(f'    "{p}": "{hashlib.sha256((ROOT / p).read_bytes()).hexdigest()}",')
+
+
+if __name__ == "__main__":
+    main()
