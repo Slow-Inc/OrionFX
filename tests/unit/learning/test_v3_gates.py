@@ -9,7 +9,16 @@ from typing import Any
 import pytest
 
 from app.learning.trainer import LightGBMConfig
-from app.learning.v3_gates import AA_SEEDS, B0S_SEEDS, MIN_FLOOR, RUN_SEED, seed_free_hash, wins
+from app.learning.v3_gates import (
+    AA_SEEDS,
+    B0S_SEEDS,
+    MIN_FLOOR,
+    RUN_SEED,
+    check_counted,
+    seed_free_hash,
+    stops,
+    wins,
+)
 from app.prediction.adapters.lightgbm_native import config_hash
 from app.prediction.cross_market import cross_keys
 from app.validation.claimstats import aa_noise_floor
@@ -110,6 +119,8 @@ def test_x1_needs_300_trades_and_a_positive_direction_lower_bound() -> None:
         "x1_reordered", "x1_duplicate_feature", "x1_missing_cross_key", "other_run_seed",
         "fallback_twin_no_expectancy", "nan_expectancy", "prefixed_rows",
         "prefixed_rows_everywhere", "exactly_300_no_expectancy", "fallback_daily_none",
+        "comparator_other_config", "comparator_rows", "comparator_debug", "direction_inf",
+        "direction_none",
     ],
 )  # fmt: skip
 def test_wins_refuses_wrong_inputs(breaks: str) -> None:
@@ -161,6 +172,17 @@ def test_wins_refuses_wrong_inputs(breaks: str) -> None:
     elif breaks == "exactly_300_no_expectancy":
         aa[0]["ev_proxy"]["trades"] = 300
         aa[0]["ev_proxy"]["expectancy"] = None
+    elif breaks == "comparator_other_config":  # only the comparator-hash check can refuse
+        b0s["config"]["num_leaves"] = 31
+        cand["config"]["num_leaves"] = 31
+    elif breaks == "comparator_rows":
+        b0s["rows_sha256"] = "b" * 64
+    elif breaks == "comparator_debug":
+        b0s["run"]["debug"] = True
+    elif breaks == "direction_inf":
+        cand["direction_skill"]["lower"] = math.inf
+    elif breaks == "direction_none":
+        cand["direction_skill"]["lower"] = None
     elif breaks == "fallback_daily_none":
         b0s["ev_proxy"]["trades"] = 10
         cand["ev_proxy"]["daily_pnl_mean"]["lower"] = None
@@ -229,3 +251,22 @@ def test_the_fallback_still_needs_x1_at_300_trades() -> None:
     b0s["ev_proxy"]["trades"] = 10
     got = _wins(cand, b0s, aa)
     assert got["branch"] == "fallback" and got["floor"] is None and not got["wins"]
+
+
+def test_outcome_1_stops_only_on_a_counted_x1_result() -> None:
+    """`no_edge` checks no run settings or rows, so `stops` guards it as `wins` does."""
+    cand, _, _ = _arms(expectancy=-0.1, direction_lower=-0.01)
+    assert stops(cand, rows_sha256=ROWS)
+    assert not stops(_arms(expectancy=0.2)[0], rows_sha256=ROWS)
+    for bad in ("debug", "rows", "seed"):
+        c = copy.deepcopy(cand)
+        if bad == "debug":
+            c["run"]["debug"] = True
+        elif bad == "rows":
+            c["rows_sha256"] = "b" * 64
+        else:
+            c["run"]["seed"] = 7
+        with pytest.raises(ValueError):
+            stops(c, rows_sha256=ROWS)
+    with pytest.raises(ValueError):
+        check_counted(cand, rows_sha256="sha256:" + ROWS)
