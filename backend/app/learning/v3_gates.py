@@ -4,8 +4,8 @@ before the pin, so the outcome comes from these functions applied to
 `scripts/walkforward.py evaluate`'s result JSONs, never from a reading of them.
 
 `check_counted(result, rows_sha256=)` refuses (`ValueError`) a result that is not a counted
-v3 run: not on `rows_sha256` (bare hex), not run with `v2_gates.RUN_SETTINGS`, or not
-bootstrapped with `RUN_SEED`.
+v3 run: not on `rows_sha256` (bare hex), not run with `v2_gates.RUN_SETTINGS`, not
+bootstrapped with `RUN_SEED`, or not run on `LIGHTGBM_VERSION`.
 
 `stops(candidate, comparator, comparator_hash=, rows_sha256=)` is outcome 1:
 `v2_gates.no_edge` on X1, after the same identity checks `wins` makes on X1 and B0s, and
@@ -61,6 +61,9 @@ TWINS = {"aa": (6, 7, 8, 9, 10), "aa2": (11, 12, 13, 14, 15), "aa3": (16, 17, 18
 """The three A/A twins' names and pinned seed sets, in order."""
 AA_SEEDS = tuple(TWINS.values())
 AA_NAMES = tuple(TWINS)
+LIGHTGBM_VERSION = "4.7.0"
+"""The LightGBM every input must record in `run.lightgbm`: the version `uv.lock` pins. It is
+the one unpinned dependency that changes results, so the decision refuses any other."""
 RUN_SEED = 132
 """The bootstrap seed every input must use (v2's runs), so no input is re-drawn."""
 _HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -111,6 +114,8 @@ def check_counted(result: dict[str, Any], *, rows_sha256: str) -> None:
     run = result.get("run") or {}
     if any(run.get(k) != v for k, v in RUN_SETTINGS.items()) or run.get("seed") != RUN_SEED:
         raise ValueError("an input was not run with the protocol's settings and seed")
+    if run.get("lightgbm") != LIGHTGBM_VERSION:
+        raise ValueError(f"an input was not run on LightGBM {LIGHTGBM_VERSION}")
 
 
 def _check_pair(candidate: dict[str, Any], comparator: dict[str, Any], comparator_hash: str,

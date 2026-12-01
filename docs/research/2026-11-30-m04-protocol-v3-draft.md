@@ -174,7 +174,7 @@ The two outcomes:
    - every migration, since `migrate` builds the store;
    - the configs `b0s.json`, `x1.json`, `x1_debug.json`, `aa.json`, `aa2.json` and `aa3.json`.
 
-   The test asserts that the pinned set equals the computed closure, so a new import into a pinned path fails CI until the pin is re-taken. An earlier hand-made list of 29 paths missed 43 imported modules (the 2026-12-01 independent review). Third-party packages are not pinned; LightGBM's version is checked by `v3_gates.check_counted` through each result's `run`.
+   The test asserts that the pinned set equals the computed closure, so a new import into a pinned path fails CI until the pin is re-taken. An earlier hand-made list of 29 paths missed 43 imported modules (the 2026-12-01 independent review). Third-party packages are not pinned; LightGBM, the one that changes results, is checked: `v3_gates.check_counted` refuses any result whose `run.lightgbm` is not `LIGHTGBM_VERSION` (4.7.0, the version `uv.lock` pins).
 
    **Pinned at step 7 instead**, because steps 5–6 produce or may change them: `measure_neff.py` (copied from v2's folder; changed only if the subset needs it), the measured n_eff JSON, the calc with its pinned seed, and this document in its final form. They are read at the step-7 commit, which becomes `V3_COMMIT`. `build.py` runs at step 7, after §5 has been recomputed from step 5, so no pin is stale.
 

@@ -3,7 +3,8 @@
 `pinned_paths()` is:
 - the entry points a counted v3 run, its export or its decision executes (`ENTRIES`);
 - the transitive closure of every in-repo `app.*` module they import, at any depth and
-  anywhere in a file (function-level imports included), with each package's `__init__.py`;
+  anywhere in a file (function-level imports included), with each package's `__init__.py`.
+  A relative import raises, since it is not followed: the pin fails closed;
 - the committed configs (`CONFIGS`) and every migration, since `migrate` builds the store.
 
 `tests/unit/validation/test_protocol_v3_pins.py` asserts `set(STEP3_PINNED) ==
@@ -52,8 +53,11 @@ def _imports(path: Path) -> set[Path]:
         names: list[str] = []
         if isinstance(node, ast.Import):
             names = [a.name for a in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:  # followed nowhere, so refused rather than left unpinned
+                raise ValueError(f"relative import in {path}: use an absolute app.* import")
+            if node.module:
+                names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
         for name in names:
             if name != "app" and not name.startswith("app."):
                 continue

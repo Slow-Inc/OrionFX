@@ -32,3 +32,13 @@ def test_the_closure_reaches_the_modules_a_hand_list_missed() -> None:
                  "backend/app/core/time.py", "backend/app/learning/bars.py",
                  "backend/app/prediction/card.py", "migrations/0006_candles.sql"):  # fmt: skip
         assert path in PINS
+
+
+def test_a_relative_import_fails_the_closure(tmp_path: Path) -> None:
+    """The closure follows absolute `app.*` imports only, so it refuses a relative one rather
+    than silently leaving its target unpinned."""
+    closure = runpy.run_path(str(V3 / "pin_closure.py"))
+    f = tmp_path / "rel.py"
+    f.write_text("from .x import y\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="relative import"):
+        closure["_imports"](f)

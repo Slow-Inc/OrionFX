@@ -12,6 +12,7 @@ from app.learning.trainer import LightGBMConfig
 from app.learning.v3_gates import (
     AA_SEEDS,
     B0S_SEEDS,
+    LIGHTGBM_VERSION,
     MIN_FLOOR,
     RUN_SEED,
     TWINS,
@@ -39,7 +40,13 @@ def _result(features: list[str], seeds: list[int], *, trades: int = 1000,
             "label_version": "m07.labels.tb.v2.k550",
         },
         "rows_sha256": ROWS,
-        "run": {"debug": False, "seed": 132, "resamples": 10000, "floor_resamples": 1000},
+        "run": {
+            "debug": False,
+            "seed": 132,
+            "resamples": 10000,
+            "floor_resamples": 1000,
+            "lightgbm": "4.7.0",
+        },
         "direction_skill": {"lower": direction_lower},
         "ev_proxy": {
             "trades": trades,
@@ -403,3 +410,21 @@ def test_a_truthy_non_dict_run_is_refused_as_malformed() -> None:
     cand["run"] = [1]
     with pytest.raises(ValueError, match="malformed"):
         _wins(cand, b0s, aa)
+
+
+@pytest.mark.parametrize("version", ["4.6.0", None])
+def test_an_off_version_lightgbm_is_refused(version: str | None) -> None:
+    """LightGBM is the one unpinned dependency that changes results: the run must record the
+    version the lock pins (`uv.lock`)."""
+    cand, b0s, aa = _arms()
+    if version is None:
+        del cand["run"]["lightgbm"]
+    else:
+        cand["run"]["lightgbm"] = version
+    with pytest.raises(ValueError, match="LightGBM"):
+        _wins(cand, b0s, aa)
+
+
+def test_the_pinned_lightgbm_is_the_locked_one() -> None:
+    lock = (Path(__file__).parents[3] / "uv.lock").read_text(encoding="utf-8")
+    assert f'name = "lightgbm"\nversion = "{LIGHTGBM_VERSION}"' in lock
