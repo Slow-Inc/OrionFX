@@ -54,7 +54,7 @@ WINDOWS = len(NEFF["n_eff"]) - len(THIN)
 def main() -> None:
     v2 = _v2_calc()
     v2.PRIOR = PRIOR  # v2's functions read their module's PRIOR
-    v2.WINDOWS = WINDOWS
+    v2.WINDOWS = WINDOWS  # a no-op while THIN is ["19"]; kept so sign_test_power reads it
     if THIN != ["19"]:  # v2's K_F (14) is k_F for 19 covered windows; recompute otherwise
         raise ValueError(f"thin windows {THIN}: k_F must be recomputed, not taken from v2")
     k_f = v2.K_F
@@ -74,7 +74,7 @@ def main() -> None:
               f" {v2.break_even_hit(cost, flat):.3f}")  # fmt: skip
     for hit in (0.56, 0.59):
         print(f"G1a sign test ({k_f} of {WINDOWS}) for a direction-only model at hit {hit:.2f}:"
-              f" power {v2.sign_test_power(rng, N_EFF_WINDOW, hit):.2f}")  # fmt: skip
+              f" power {v2.sign_test_power(rng, N_EFF_WINDOW, hit, k_f=k_f):.2f}")  # fmt: skip
     for share, hit in ((0.2, 0.60), (0.1, 0.62)):
         print(f"G1b for a selective model ({share:.0%} of rows at hit {hit:.2f}):"
               f" power {v2.selective_power(rng, n_dir, share, hit):.2f}")  # fmt: skip

@@ -32,6 +32,10 @@ def test_the_neff_file_is_internally_consistent() -> None:
     assert b["median"] == median(b["n_eff"].values()) == 226.5
     assert b["pooled"] == sum(b["n_eff"].values()) == 4345
     assert b["scored_rows"] == sum(b["scored"].values()) and b["thin"] == ["19"]
+    from app.learning.v2_gates import THIN_SHARE
+
+    m = median(b["n_eff"].values())  # the thin rule, recomputed from the committed n_eff
+    assert sorted((k for k, v in b["n_eff"].items() if v < THIN_SHARE * m), key=int) == ["19"]
 
 
 def test_the_calc_reads_the_measured_inputs() -> None:
@@ -99,6 +103,14 @@ def test_the_committed_positive_control_passes_and_its_contrast_does_not() -> No
     assert got == [(0.402, 0.307, 201, 1.78, 0.137), (-0.062, -0.118, 165, -0.42, 0.148)]
     assert round(leak["ev_proxy"]["daily_pnl_mean"]["lower"], 2) == 1.59
     assert set(leak["skipped_folds"]) == {"0", "4"} and not leak["refused_folds"]
+    # "same rows without it": the injection changes one feature, never the rows scored
+    assert leak["n_rows"] == plain["n_rows"]
+    assert leak["direction_skill"]["rows"] == plain["direction_skill"]["rows"]
+
+    def shape(r: dict) -> dict:  # type: ignore[type-arg]
+        return {k: (w["rows"], w["direction_rows"]) for k, w in r["per_window"].items()}
+
+    assert shape(leak) == shape(plain) and set(shape(leak)) == {"1", "2", "3"}
 
 
 def test_the_subset_filter_leaves_the_scored_shares_and_cost_unchanged() -> None:
