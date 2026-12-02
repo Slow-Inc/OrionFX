@@ -48,7 +48,7 @@ STEP3_PINNED = {
     "backend/app/market_data/port.py": "0d774a45d711550d2e9abc3ff1109ab0ec2ae6fc42feaff979418cd52c448dac",
     "backend/app/market_data/session.py": "be39096a78497acb975712f47c98f0215614dc6d0220e6e286545f3ff05dd5ab",
     "backend/app/market_data/sources.py": "f6c96b825b746fa5adcc21e0983704c26e4468d5f656ed18fb362cec1cd3478a",
-    "backend/app/market_data/store.py": "0af4b0b219cb2d4ae03f8abab0530db5fc965882d233e6f24a78782654d74c3f",
+    "backend/app/market_data/store.py": "c3ef97575ae1abba1b0ec8eb1aa0cc009bcbc3268d37aec429272017140eaab0",
     "backend/app/market_data/techniques/__init__.py": "a7f6a8b6e047b9788b4f825444a3b610537574db01be531634d9973c986bf867",
     "backend/app/market_data/techniques/indicators.py": "6ddc95bcaef7565a40428436e7070ff373b7927ed9bb987ea7ac4e7baeb9e913",
     "backend/app/market_data/techniques/price_action.py": "0d29e110ca97f876c5c4c97c4e9dd592c6eef39e982fa217e6597738e0a78a43",
