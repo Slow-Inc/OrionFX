@@ -59,11 +59,15 @@ def configured_v2() -> ModuleType:
     return v2
 
 
-def k_f_for(v2: ModuleType, thin: list[str]) -> int:
-    """v2's K_F (14) is the sign-test threshold for 19 covered windows; a different thin
-    set needs it recomputed, so this refuses rather than reuse it."""
+def k_f_for(v2: ModuleType, thin: list[str], *, scored: int = len(NEFF["n_eff"])) -> int:
+    """v2's K_F (14) is the sign-test threshold for 19 covered windows, and v2's
+    `sign_test_power` simulates its own `WINDOWS` (19). A different thin set or scored-window
+    count needs both recomputed, so this refuses rather than reuse them."""
     if thin != ["19"]:
         raise ValueError(f"thin windows {thin}: k_F must be recomputed, not taken from v2")
+    if scored - len(thin) != v2.WINDOWS:
+        raise ValueError(f"{scored - len(thin)} covered windows, but v2's calc simulates"
+                         f" {v2.WINDOWS}: k_F and the simulation must be recomputed")  # fmt: skip
     return int(v2.K_F)
 
 

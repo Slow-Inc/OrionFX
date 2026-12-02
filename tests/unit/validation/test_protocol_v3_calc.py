@@ -144,3 +144,28 @@ def test_v2s_functions_run_on_the_measured_prior() -> None:
     assert list(v2.PRIOR) == list(ns["PRIOR"])
     fresh = ns["_v2_calc"]()
     assert list(fresh.PRIOR) != list(ns["PRIOR"])  # unconfigured, it would be v2's own
+
+
+def test_the_draft_quotes_the_calcs_figures() -> None:
+    """§5's text carries the calc's numbers, so an edit to either side fails here."""
+    draft = (RESEARCH / "2026-11-30-m04-protocol-v3-draft.md").read_text(encoding="utf-8")
+    sec5 = draft[draft.index("## 5. Power") : draft.index("## 6. Steps before the hash")]
+    for figure in ("226.5", "4,345", "2,203 rows", "| Power | 0.58 | 0.89 | 0.98 |",
+                   "gives 0.69", "gives 0.58", "0.65 at a 0.56 hit", "0.91 at 0.59",
+                   "1,253 trades", "313 at SR 0.20", "1,557 and 389", "62.7%", "0.128",
+                   "FLAT 49.3%", "50.7%"):  # fmt: skip
+        assert figure in sec5, figure
+
+
+def test_k_f_for_refuses_a_window_count_other_than_v2s() -> None:
+    import pytest
+
+    ns = runpy.run_path(str(CALC), run_name="protocol_v3_calc")
+    v2 = ns["configured_v2"]()
+    with pytest.raises(ValueError, match="covered windows"):
+        ns["k_f_for"](v2, ["19"], scored=21)
+    assert ns["k_f_for"](v2, ["19"], scored=20) == 14
+
+
+def test_the_control_run_did_not_trip_the_leak_check() -> None:
+    assert _json("control/run.json")["injection"]["leak_check_tripped"] is False
