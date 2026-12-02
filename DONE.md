@@ -6,6 +6,18 @@
 
 ---
 
+## M04 v3 pre-hash steps 4–6 and the newest_by_open fix (2026-12-01 to 2026-12-02, AFK; #238: tdd + verify + code-review + scrutinize ran (independent subagent), security-review n-a; step-5 results PR: verify ran, tdd not-run (the calc test was written after the calc printed), independent review ran; OpenCode reviewed each head)
+
+**Shipped:**
+- #238: `CandleStore.newest_by_open` walks the primary key back from `as_of`. The first step-4 run had spent 10.5 h on the v2x export at about fold 7 of 21, because the query sorted every earlier bar on each call. The step-3 pin was re-taken as `8a91d42` (`store.py` only), and the first run was aborted for runtime, not a failed check.
+- Step 4 on a fresh VM from `8a91d42`: every stop condition held. v1 `e8cc4ed4…`, v2x `5ec0aa55…`, 0 mismatches, 0 s anchor, subset `b17f0f14…`, 0 ordering violations.
+- Step 5: viability on v2x and on the subset (same shares, cost/d 0.128 on both); n_eff 226.5 / 4,345, window "19" thin; §5 recomputed by `2026-12-02-m04-protocol-v3-calc.py` (break-even hit 62.7% at the median row's cost).
+- Step 6: the positive control passed (direction LB 0.307, expectancy +1.78; contrast LB −0.118, −0.42).
+
+**Not shipped:** the hash (step 7). Draft precondition 1, the owner's acknowledgement of option A on #132, is still open.
+
+**Evidence:** #132 comments 7330805588, 7331132191 and the step-4/5/6 posts; #141 comment 7330805115; `docs/research/m04-protocol-v3/` (`viability-*.json`, `neff-subset.json`, `control/`).
+
 ## M04 cross-market path (PRD #214) and the v3 draft (2026-11-29 to 2026-12-01, AFK; tdd + verify ran per code PR; scrutinize ran via independent subagents on #224 and on the v3 draft; local simplify/code-review not run, OpenCode reviewed each head; security-review ran once through a subagent with no finding at confidence ≥ 8, n-a elsewhere)
 
 **Shipped:**
