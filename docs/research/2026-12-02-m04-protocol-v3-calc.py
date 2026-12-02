@@ -55,6 +55,8 @@ def main() -> None:
     v2 = _v2_calc()
     v2.PRIOR = PRIOR  # v2's functions read their module's PRIOR
     v2.WINDOWS = WINDOWS
+    if THIN != ["19"]:  # v2's K_F (14) is k_F for 19 covered windows; recompute otherwise
+        raise ValueError(f"thin windows {THIN}: k_F must be recomputed, not taken from v2")
     k_f = v2.K_F
     rng = np.random.default_rng(132)
     flat = float(PRIOR[2])

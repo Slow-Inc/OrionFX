@@ -83,8 +83,13 @@ def test_the_committed_positive_control_passes_and_its_contrast_does_not() -> No
         assert r["config"]["features"][-6:] == [
             f"X.{s}.{k}" for s in ("XAGUSD", "EURUSD")
             for k in ("M15.log_return", "H1.log_return", "H1.log_return_12")]  # fmt: skip
-    assert plain["rows_sha256"].startswith("a972a8d8")
-    assert leak["rows_sha256"].startswith("11b90cb1")
+    run = _json("control/run.json")
+    assert plain["rows_sha256"] == run["subset"]["sha256"]
+    assert leak["rows_sha256"] == run["injection"]["output_sha256"]
+    assert run["injection"]["sigma"] == 1.0 and run["injection"]["seed"] == 7
+    debug_cfg = _json("x1_debug.json")
+    for r in (leak, plain):  # the resolved config is x1_debug.json's
+        assert all(r["config"][k] == v for k, v in debug_cfg.items()), r["config"]
     assert leak["direction_skill"]["lower"] > 0 and leak["ev_proxy"]["expectancy"] > 0
     assert plain["direction_skill"]["lower"] < 0 and plain["ev_proxy"]["expectancy"] < 0
     # the figures the draft quotes (§4 "Ran 2026-12-02")

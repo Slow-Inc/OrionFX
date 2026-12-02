@@ -1,0 +1,48 @@
+{
+ "what": "v3 positive control (draft \u00a74), debug, never counted; ran 2026-12-02 on the step-4 VM at pin 8a91d42",
+ "export": {
+  "dataset_id": "xau-m15-h1x12-k550-x-debug",
+  "sha256": "4ae6bc08124cac5e47b3cb79a815ad9b349c6fa04d69aaf0e67a5cf48c6a592a",
+  "rows": 17792,
+  "folds": 5,
+  "window": [
+   "2009-01-01T00:00:00Z",
+   "2010-01-01T00:00:00Z"
+  ],
+  "train_days": 120,
+  "test_days": 45,
+  "holdout_days": 1,
+  "k": "5.5",
+  "horizon": "H1x12",
+  "dataset_versions": [
+   "hd-xau-v5"
+  ],
+  "cross_versions": {
+   "XAGUSD": "hd-xag-v1",
+   "EURUSD": "hd-eur-v1"
+  }
+ },
+ "subset": {
+  "sha256": "a972a8d87b3686362da99c5218b22ec15953cc7e82e83ad96a641302f4bf2801",
+  "rows": 14193,
+  "first_as_of": "2009-05-04T11:00:00+00:00"
+ },
+ "injection": {
+  "script": "docs/research/m04-protocol-v3/positive_control.py",
+  "key": "X.XAGUSD.H1.log_return",
+  "sigma": 1.0,
+  "seed": 7,
+  "output_sha256": "11b90cb11a9e7df82d57939368ed4bb1b008792c87a03fa63815b284db141f90",
+  "leak_check_tripped": false
+ },
+ "evaluate": {
+  "config": "docs/research/m04-protocol-v3/x1_debug.json",
+  "resamples": 2000,
+  "floor_resamples": 200,
+  "debug": true,
+  "results": {
+   "leak": "leak-s1.0.json",
+   "contrast": "noleak.json"
+  }
+ }
+}
