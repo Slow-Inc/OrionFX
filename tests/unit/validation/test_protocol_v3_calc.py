@@ -121,3 +121,26 @@ def test_the_subset_filter_leaves_the_scored_shares_and_cost_unchanged() -> None
     assert round(a["median_cost_d"], 3) == round(b["median_cost_d"], 3) == 0.128
     assert (a["labelled"], b["labelled"]) == (213006, 212851)
     assert (round(a["no_label_rate"], 3), round(b["no_label_rate"], 3)) == (0.082, 0.036)
+
+
+def test_k_f_is_v2s_only_for_the_measured_thin_set() -> None:
+    """k_F 14 holds for 19 covered windows; any other thin set must be recomputed, so the
+    calc refuses rather than print a stale '14 of N'."""
+    import pytest
+
+    ns = runpy.run_path(str(CALC), run_name="protocol_v3_calc")
+    v2 = ns["configured_v2"]()
+    assert ns["k_f_for"](v2, ["19"]) == 14
+    for thin in ([], ["3", "19"], ["18"]):
+        with pytest.raises(ValueError, match="k_F must be recomputed"):
+            ns["k_f_for"](v2, thin)
+
+
+def test_v2s_functions_run_on_the_measured_prior() -> None:
+    """The override reaches v2's module: its PRIOR is the measured one, not v2's 2022-23
+    shares, so `direction_window_skill` (through `sign_test_power`) uses it."""
+    ns = runpy.run_path(str(CALC), run_name="protocol_v3_calc")
+    v2 = ns["configured_v2"]()
+    assert list(v2.PRIOR) == list(ns["PRIOR"])
+    fresh = ns["_v2_calc"]()
+    assert list(fresh.PRIOR) != list(ns["PRIOR"])  # unconfigured, it would be v2's own

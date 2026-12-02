@@ -51,13 +51,25 @@ WINDOWS = len(NEFF["n_eff"]) - len(THIN)
 """Covered windows for the per-window tests: the scored windows less the thin ones."""
 
 
-def main() -> None:
+def configured_v2() -> ModuleType:
+    """v2's calc module with its PRIOR replaced by the measured one (its functions read
+    their module's PRIOR at call time)."""
     v2 = _v2_calc()
-    v2.PRIOR = PRIOR  # v2's functions read their module's PRIOR
-    v2.WINDOWS = WINDOWS  # a no-op while THIN is ["19"]; kept so sign_test_power reads it
-    if THIN != ["19"]:  # v2's K_F (14) is k_F for 19 covered windows; recompute otherwise
-        raise ValueError(f"thin windows {THIN}: k_F must be recomputed, not taken from v2")
-    k_f = v2.K_F
+    v2.PRIOR = PRIOR
+    return v2
+
+
+def k_f_for(v2: ModuleType, thin: list[str]) -> int:
+    """v2's K_F (14) is the sign-test threshold for 19 covered windows; a different thin
+    set needs it recomputed, so this refuses rather than reuse it."""
+    if thin != ["19"]:
+        raise ValueError(f"thin windows {thin}: k_F must be recomputed, not taken from v2")
+    return int(v2.K_F)
+
+
+def main() -> None:
+    v2 = configured_v2()
+    k_f = k_f_for(v2, THIN)
     rng = np.random.default_rng(132)
     flat = float(PRIOR[2])
     print(f"inputs: subset rows sha256 {VIABILITY['rows_sha256'][:12]}..., scored labelled rows"
