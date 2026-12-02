@@ -4,7 +4,7 @@
   1. the owner affirmatively acknowledges option A on #132 (`2026-11-29-m04-v3-proposal.md` §1). Silence is not consent. **Status, 2026-12-01: open.** Asked on #132, the owner referred the question to the advisor in chat ("ถาม advisor สิ ถามผมทำไม"). The agent and the advisor chose A, recorded agent-written on #132 (comment 7299610210). That record is not the owner's acknowledgement. The precondition stays open until the owner's acknowledgement is on #132; §6 step 7 checks it first, with ADR 0002 (#184)'s state recorded;
   2. the pre-hash steps in §6 are done and posted on #132;
   3. the hashed record exists.
-- **Every number from data in this draft is an estimate.** It comes from an export at main `af86db5`, before #226 (#217, https://github.com/Slow-Inc/OrionFX/issues/217#issuecomment-7279874167). v3's counted data is exported again at its pinned commit (§6). No model has been trained on 2010–2023 for v3.
+- **Data figures.** §2's coverage figures were first estimated from an export at main `af86db5`, before #226 (#217, https://github.com/Slow-Inc/OrionFX/issues/217#issuecomment-7279874167). The re-export at the pin (§6 step 4) reproduced them exactly. §5's figures and §4's positive-control result are measured (§6 steps 5–6). No model has been trained on 2010–2023 for v3; the only models trained for v3 are the positive control's two runs (with and without the leak), on the 2009 debug window.
 - **Authority and binding rules:** as v2 (`2026-11-29-m04-protocol-v2.md`, header), including ADR 0002 Decision 3's five rules copied there. In particular: **a target is never lowered after its results are seen**, and this version pre-registers a **research claim that drives no promotion.** `CERTIFIERS` stays the owner.
 - **Parent:** #132, PRD #120, PRD #214, arm #141.
 
@@ -123,6 +123,13 @@ The two outcomes:
 - **Config and folds:** `x1_debug.json`, committed and pinned with the other configs: X1's features with the smoke trainer settings of v2's control (`min_data_in_leaf` 50, 300 rounds, seeds 1–2). The folds are the debug export's own layout, as in v2's control.
 - **Fail:** the work stops and nothing is hashed. A fail is treated as a bug: the fix lands, the step-3 pin is taken again, and steps 4–6 re-run.
 - **It is logged as debugging and is never counted.**
+- **Ran 2026-12-02 (§6 step 6): pass.** On the step-4 VM, from the re-taken pin `8a91d42` (the result files record `"commit": "unpinned"`, `walkforward.py`'s default under `--debug`; the pin, the row counts and the first row date rest on the #132 post):
+  - **Export:** `export_dataset` on `hd-xau-v5` with `cross_versions` `{"XAGUSD": "hd-xag-v1", "EURUSD": "hd-eur-v1"}`, window 2009-01-01 → 2010-01-01, 120-day train, 45-day test, embargo 12 h, 1-day holdout, k 5.5, H1×12, transforms on, no session; `sha256:4ae6bc08…`, 17,792 rows, 5 folds.
+  - **Subset:** `cross_subset.py` kept 14,193 of 17,792 rows (79.8%), `sha256:a972a8d8…`. The first kept row is 2009-05-04T11:00Z, after silver's first bars and the warm-up.
+  - **Injection:** `positive_control.py --key X.XAGUSD.H1.log_return --sigma 1.0 --seed 7`, output `sha256:11b90cb1…`. The leak check did not trip at σ 1, so σ was not raised.
+  - **Scoring:** `walkforward.py evaluate --config x1_debug.json --resamples 2000 --floor-resamples 200 --debug`. 3 windows were scored: fold 0 had no labelled train row and fold 4 has no next fold. v2's control scored 4.
+  - **With the leak** (`control/leak-s1.0.json`): direction skill 0.402, **LB 0.307 > 0**; 201 trades, **expectancy +1.78 > 0**; daily P&L LB +1.59.
+  - **Same rows without it** (`control/noleak.json`): direction skill −0.062, LB −0.118; 165 trades, expectancy −0.42.
 
 **What a claim can reach under v3, stated now:**
 - Opening the holdout needs G3, the system tier (v2 §6). The system tier cannot serve a cross-schema model (`m04.transforms.v2`). The adapter accepts that schema, but the live path builds only `m04.transforms.v1` snapshots, so the engine's `predict` refuses it (`snapshot_problem`). No live path calls `cross_snapshot`. The adapter also refuses X1's `k550` label (`lightgbm_native.py`: the label must be `LABEL_VERSION`, `m07.labels.tb.v2`), as it refused v2's.
@@ -130,30 +137,35 @@ The two outcomes:
 - Under that v4, **holdout cross data is imported only by the recorded opening step**, never before. The holdout is then filtered to the same subset rule, which shrinks the trade count by the holdout's own drop rate.
 - **v4's power check cannot read that rate, so it is sized without it.** Proposed for v4, stated now: the holdout's trade estimate is cut by the highest drop rate measured on scored test folds 1–19 at the re-export (§6 step 4; the estimate over folds 0–19 is at most 3.9%). Fold 20's 61.9% is excluded because it comes from HistData's real 2023 gap. **This is an assumption:** that the holdout era has no gap of that size. v4 must pre-register how it checks that without reading holdout prices or labels (a bar count, for example), before its power check. The rate measured at opening is reported. It cannot pass a power check after the fact, and a shortfall is reported as a v4 limit.
 
-## 5. Power and the expected outcome (estimates, recomputed at hash time)
+## 5. Power and the expected outcome (recomputed from step 5's measurements)
 
-**Method (estimate; v2's FLAT 49.3% and cost/d 0.095 are assumed to hold on the subset, which §6 step 5 checks):** v2's `2026-11-29-m04-protocol-v2-calc.py` functions, with v2's n_eff figures scaled by the subset share 0.9585: pooled 4,346 → about 4,166; direction rows 2,206 → about 2,114; median per window 226.5 → about 217.
-- These are Monte Carlo estimates. An independent re-run agrees to within about ±0.03; the committed calc with its pinned seed (§6 step 7) makes them reproducible.
-- **Uniform scaling is an assumption.** At the hash, the measured n_eff replaces it, through a committed calc with a pinned seed and a test, as v2's has.
+**Method.** `docs/research/2026-12-02-m04-protocol-v3-calc.py` runs v2's calc functions unchanged (loaded from `2026-11-29-m04-protocol-v2-calc.py`) on the values measured on the subset `b17f0f14…` in §6 step 5, with v2's seed 132. `tests/unit/validation/test_protocol_v3_calc.py` ties every input to the committed measurement files and pins each printed figure. The estimate this section held before step 5, v2's figures scaled by 0.9585, is replaced, not averaged in. **Each power figure is a single-seed Monte Carlo estimate** (standard error about 0.011 at 2,000 trials and 0.015 at 1,000), so a change of 0.02 from the old estimate is within noise.
 
-**G1b power** (v2's figures were 0.89 at 0.56 and 0.98 at 0.58):
+**Measured on the subset (step 5, reported, not gated):**
+- **n_eff** (`neff-subset.json`, one measurement for B0s and X1, which keep the same rows in every window): median 226.5 per scored window, 4,345 pooled over 20 scored windows, window `"19"` thin, so 19 covered (k_F 14). v2 had 226.5 and 4,346 on the full export.
+- **Label shares over the scored windows** (`viability-subset.json`): UP 24.9%, DOWN 25.8%, FLAT 49.3%; direction share 50.7%.
+- **Median stressed cost/d over the scored windows:** 0.128. The v2x baseline (`viability-v2x.json`) gives the same shares and 0.128, so the subset filter does not change them. The filter mostly drops unlabelled rows: over the scored windows the no-label rate is 8.2% on v2x and 3.6% on the subset, and labelled rows fall only from 213,006 to 212,851.
+- **Per year** (every development row, so 2010–2012 include training-only years), cost/d is above 0.10 in 2010 and 2012–2019, and at or below it in 2011 and 2020–2023. v2's 0.095 was the 2022–23 pick era only.
+
+**G1b power** (direction leg, 2,203 rows):
 
 | Conditional hit | 0.54 | 0.56 | 0.58 |
 |---|---|---|---|
-| Power | 0.60 | 0.87 | 0.98 |
+| Power | 0.58 | 0.89 | 0.98 |
 
 **Other power figures:**
-- **Selective models:** 20% of rows at a 0.60 hit gives 0.67. 10% of rows at 0.62 gives 0.54–0.56.
-- **G1a sign test,** for a direction-only model: 0.61–0.63 at a 0.56 hit, and 0.90–0.91 at 0.59.
+- **Selective models:** 20% of rows at a 0.60 hit gives 0.69; 10% of rows at 0.62 gives 0.58.
+- **G1a sign test (14 of 19),** for a direction-only model: 0.65 at a 0.56 hit, and 0.91 at 0.59.
 
 **Holdout trade estimate:**
 - At N = 4, the DSR benchmark needs about 1,253 trades at a per-trade SR of 0.10, or 313 at SR 0.20.
-- At N = 8 (2 + 6, a ceiling this plan cannot reach, because it runs only B0s and X1), they would be 1,557 and 389.
+- At N = 8 (a ceiling this plan cannot reach, because it runs only B0s and X1), they would be 1,557 and 389.
 - The holdout holds about 1,260 trades at 2 per trading day, before the subset filter.
 
-**Expected outcome, stated now:**
+**Break-even, and the expected outcome, stated now:**
+- **The break-even conditional hit is 62.7%** at the median labelled row's cost/d over the scored windows (0.128, FLAT 49.3%; the scored windows run 2013-07-01 → 2023-06-19). v2 §6 said about 59%, and v2's calc prints 0.594 at 0.095. The two differ in population as well as era: 0.128 is over labelled export rows in the scored windows, while 0.095 is over every store decision point in 2022–23. **Neither is measured on traded rows.** The entry rule (`d × |p_up − p_down| > 1.07`) selects on the edge as well as on d: for a weak-edge model it favours larger d, so its traded cost/d is expected to be lower than the median, while a strong model trades almost every row. P&L is linear in cost/d, so the mean over traded rows is what counts, and for right-skewed cost/d the mean is above the median. In the 2009 control, `ev_proxy.cost_in_d` was 0.137 with the leak and 0.148 without it. This is reported. No rule moves on it: outcome 2 is decided by `v3_gates.wins`, not by this number.
 - v2's expectancy was −0.99 against a 1.07 cost, so its gross edge was near zero.
-- To break even, the cross features would have to lift direction to about the 59% conditional hit of v2 §6.
+- At the median row's cost, the cross features would have to lift direction from about 50% to about 63% on resolved rows. The cost on traded rows depends on the model (above), so this is a guide, not a bar. G1b can detect a much smaller lift (0.89 power at 56%), so a "no confirmed edge" with G1b passing is a plausible, informative outcome.
 - **The likeliest terminal states are "no edge" and "no confirmed edge".** Even a pass stops at "holdout closed" (§4). Each is a complete result, and none moves a target.
 
 ## 6. Steps before the hash (none counted; only step 6 trains a model, on the debug window), each posted on #132
@@ -176,7 +188,7 @@ The two outcomes:
 
    The test asserts that the pinned set equals the computed closure, so a new import into a pinned path fails CI until the pin is re-taken. An earlier hand-made list of 29 paths missed 43 imported modules (the 2026-12-01 independent review). Third-party versions are pinned through `uv.lock` and `pyproject.toml`, which are in the pin; LightGBM's, the one each result records, is also checked: `v3_gates.check_counted` refuses any result whose `run.lightgbm` is not `LIGHTGBM_VERSION` (4.7.0, the version `uv.lock` pins).
 
-   **Pinned at step 7 instead**, because steps 5–6 produce or may change them: `measure_neff.py` (copied from v2's folder; it also refuses if B0s's and X1's per-window n_eff differ), the measured n_eff JSON, `subset_viability.py` with its two output JSONs (baseline and subset, each with its `rows_sha256`), the calc with its pinned seed, and this document in its final form. They are read at the step-7 commit, which becomes `V3_COMMIT`. `build.py` runs at step 7, after §5 has been recomputed from step 5, so no pin is stale.
+   **Pinned at step 7 instead**, because steps 5–6 produce or may change them: `measure_neff.py` (copied from v2's folder; it also refuses if B0s's and X1's per-window n_eff differ), the measured n_eff JSON (`neff-subset.json`), `subset_viability.py` with its two output JSONs (`viability-v2x.json`, the baseline, and `viability-subset.json`, each with its `rows_sha256`), the calc `docs/research/2026-12-02-m04-protocol-v3-calc.py` with its pinned seed, its test `tests/unit/validation/test_protocol_v3_calc.py`, and v2's `2026-11-29-m04-protocol-v2-calc.py`, which it executes (sha256 `cc939c08…`, v2's recorded digest, asserted by the calc's test), the positive-control results (`control/noleak.json`, `control/leak-s1.0.json`) with their run record `control/run.json` (export, subset and injection hashes, key, σ, seed), and this document in its final form. They are read at the step-7 commit, which becomes `V3_COMMIT`. `build.py` runs at step 7, after §5 has been recomputed from step 5, so no pin is stale.
 
    **No step-3 path may differ between the step-3 and step-7 commits** (the pin test checks this). Counted runs run from a clean worktree at `V3_COMMIT`. A change to this document after step 7 is a new version.
 4. **Re-export at the pin, on a fresh VM.**
