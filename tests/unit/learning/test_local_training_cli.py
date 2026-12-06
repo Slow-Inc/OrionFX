@@ -173,6 +173,9 @@ def test_the_cli_registers_a_candidate_from_the_running_commit(
     conn = connect(tmp_path / "t.db")
     assert ArtifactRegistry(conn).get("model", "m04-lgbm", "1") is not None
     conn.close()
+    files = module.DiskModelArtifacts(tmp_path / "models").files("m04-lgbm", "1")
+    assert files is not None and files.weights
+    assert files.card.training is not None and files.card.training.code_commit == commit
 
 
 def test_the_cli_refuses_a_job_of_another_commit_before_the_db(
