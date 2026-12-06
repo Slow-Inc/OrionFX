@@ -120,7 +120,7 @@ def test_weights_changed_on_disk_do_not_load(conn: sqlite3.Connection, tmp_path:
     export = _export(tmp_path)
     _save_dataset(conn, export)
     _run(conn, tmp_path, _job(export), export)
-    weights = tmp_path / "models" / "registered" / "m04-lgbm" / "1" / "weights.json"
+    weights = tmp_path / "models" / "_registered" / "m04-lgbm" / "1" / "weights.json"
     w = json.loads(weights.read_bytes())
     w["temperature"] = "1.0"
     weights.write_text(json.dumps(w), encoding="utf-8")
@@ -163,7 +163,7 @@ def test_an_existing_version_is_refused_and_left_untouched(
     export = _export(tmp_path)
     _save_dataset(conn, export)
     _run(conn, tmp_path, _job(export), export)
-    weights = tmp_path / "models" / "registered" / "m04-lgbm" / "1" / "weights.json"
+    weights = tmp_path / "models" / "_registered" / "m04-lgbm" / "1" / "weights.json"
     before = weights.read_bytes()
     with pytest.raises(LocalTrainingRefused, match="already"):
         _run(conn, tmp_path, _job(export), export)
@@ -181,7 +181,7 @@ def test_a_refused_training_leaves_no_files_and_no_registration(
     _save_dataset(conn, export)
     with pytest.raises(LocalTrainingRefused, match=r"leak|predicts"):
         _run(conn, tmp_path, _job(export), export)
-    assert not (tmp_path / "models" / "registered" / "m04-lgbm" / "1").exists()
+    assert not (tmp_path / "models" / "_registered" / "m04-lgbm" / "1").exists()
     assert ArtifactRegistry(conn).get("model", "m04-lgbm", "1") is None
 
 
@@ -201,14 +201,14 @@ def test_a_card_changed_on_disk_does_not_load(conn: sqlite3.Connection, tmp_path
     export = _export(tmp_path)
     _save_dataset(conn, export)
     card = _run(conn, tmp_path, _job(export), export)
-    path = tmp_path / "models" / "registered" / "m04-lgbm" / "1" / "card.json"
+    path = tmp_path / "models" / "_registered" / "m04-lgbm" / "1" / "card.json"
     path.write_text(card.model_copy(update={"supported_modes": [Mode.SHADOW, Mode.DEMO]})
                     .model_dump_json(), encoding="utf-8")  # fmt: skip
     files = DiskModelArtifacts(tmp_path / "models").files("m04-lgbm", "1")
     assert files is not None
     registry = ArtifactRegistry(conn)
     loader = ArtifactLoader(registry, allowed_packages=("app.prediction.adapters",))
-    with pytest.raises(Refused, match="registered"):
+    with pytest.raises(Refused, match="not the registered one"):
         load_for_evaluation(loader, registry, card=files.card, weights=files.weights,
                             module=files.module)  # fmt: skip
 
@@ -222,10 +222,10 @@ def test_disk_artifacts_refuse_a_card_of_another_model_or_version(
     _save_dataset(conn, export)
     _run(conn, tmp_path, _job(export), export)
     store = DiskModelArtifacts(tmp_path / "models")
-    (tmp_path / "models" / "registered" / "m04-lgbm" / "2").mkdir()
+    (tmp_path / "models" / "_registered" / "m04-lgbm" / "2").mkdir()
     for name in ("card.json", "weights.json"):
-        (tmp_path / "models" / "registered" / "m04-lgbm" / "2" / name).write_bytes(
-            (tmp_path / "models" / "registered" / "m04-lgbm" / "1" / name).read_bytes()
+        (tmp_path / "models" / "_registered" / "m04-lgbm" / "2" / name).write_bytes(
+            (tmp_path / "models" / "_registered" / "m04-lgbm" / "1" / name).read_bytes()
         )
     assert store.files("m04-lgbm", "2") is None  # refused, and the autonomy loop goes on
 
@@ -258,7 +258,7 @@ def test_a_refused_candidate_removes_its_files(
     _save_dataset(conn, export)
     with pytest.raises(LocalTrainingRefused, match="refused for the test"):
         _run(conn, tmp_path, _job(export), export)
-    assert not (tmp_path / "models" / "registered" / "m04-lgbm" / "1").exists()
+    assert not (tmp_path / "models" / "_registered" / "m04-lgbm" / "1").exists()
 
 
 def test_no_evidence_is_refused_before_training(conn: sqlite3.Connection, tmp_path: Path) -> None:
@@ -286,7 +286,7 @@ def test_leftover_unregistered_files_block_the_version_and_stay(
 ) -> None:
     export = _export(tmp_path)
     _save_dataset(conn, export)
-    left = tmp_path / "models" / "registered" / "m04-lgbm" / "1"
+    left = tmp_path / "models" / "_registered" / "m04-lgbm" / "1"
     left.mkdir(parents=True)
     (left / "card.json").write_text("left", encoding="utf-8")
     with pytest.raises(LocalTrainingRefused, match="already"):
@@ -303,7 +303,7 @@ def test_rows_that_are_not_objects_are_refused(conn: sqlite3.Connection, tmp_pat
 
 
 def test_disk_artifacts_are_none_with_only_one_file(tmp_path: Path) -> None:
-    folder = tmp_path / "registered" / "m04-lgbm" / "1"
+    folder = tmp_path / "_registered" / "m04-lgbm" / "1"
     folder.mkdir(parents=True)
     (folder / "card.json").write_text("{}", encoding="utf-8")
     assert DiskModelArtifacts(tmp_path).files("m04-lgbm", "1") is None
@@ -315,7 +315,7 @@ def test_a_registered_version_with_no_folder_is_refused(
     export = _export(tmp_path)
     _save_dataset(conn, export)
     _run(conn, tmp_path, _job(export), export)
-    shutil.rmtree(tmp_path / "models" / "registered" / "m04-lgbm" / "1")
+    shutil.rmtree(tmp_path / "models" / "_registered" / "m04-lgbm" / "1")
     with pytest.raises(LocalTrainingRefused, match="already"):
         _run(conn, tmp_path, _job(export), export)
 
@@ -331,11 +331,11 @@ def test_another_failure_on_proposal_removes_the_files_and_propagates(
     _save_dataset(conn, export)
     with pytest.raises(RuntimeError, match="boom"):
         _run(conn, tmp_path, _job(export), export)
-    assert not (tmp_path / "models" / "registered" / "m04-lgbm" / "1").exists()
+    assert not (tmp_path / "models" / "_registered" / "m04-lgbm" / "1").exists()
 
 
 def test_a_corrupt_card_is_none(tmp_path: Path) -> None:
-    folder = tmp_path / "registered" / "m04-lgbm" / "1"
+    folder = tmp_path / "_registered" / "m04-lgbm" / "1"
     folder.mkdir(parents=True)
     (folder / "card.json").write_text("{", encoding="utf-8")
     (folder / "weights.json").write_text("{}", encoding="utf-8")
@@ -343,7 +343,7 @@ def test_a_corrupt_card_is_none(tmp_path: Path) -> None:
 
 
 def test_registered_models_live_apart_from_colab_copies(tmp_path: Path) -> None:
-    assert DiskModelArtifacts(tmp_path).directory("m", "1") == tmp_path / "registered" / "m" / "1"
+    assert DiskModelArtifacts(tmp_path).directory("m", "1") == tmp_path / "_registered" / "m" / "1"
 
 
 def test_a_version_that_is_not_a_plain_name_is_refused(
@@ -375,7 +375,7 @@ def test_a_job_config_with_its_own_seeds_is_refused(
 
 
 def test_an_unreadable_card_is_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    folder = tmp_path / "registered" / "m04-lgbm" / "1"
+    folder = tmp_path / "_registered" / "m04-lgbm" / "1"
     folder.mkdir(parents=True)
     for name in ("card.json", "weights.json"):
         (folder / name).write_text("{}", encoding="utf-8")
@@ -402,3 +402,35 @@ def test_a_lightgbm_error_in_training_is_a_refusal(
     _save_dataset(conn, export)
     with pytest.raises(LocalTrainingRefused, match="degenerate fold"):
         _run(conn, tmp_path, _job(export), export)
+
+
+def test_a_deeply_nested_card_is_none(tmp_path: Path) -> None:
+    folder = tmp_path / "_registered" / "m04-lgbm" / "1"
+    folder.mkdir(parents=True)
+    (folder / "card.json").write_text("[" * 100_000 + "]" * 100_000, encoding="utf-8")
+    (folder / "weights.json").write_text("{}", encoding="utf-8")
+    assert DiskModelArtifacts(tmp_path).files("m04-lgbm", "1") is None
+
+
+def test_a_card_of_another_model_id_is_none(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    _run(conn, tmp_path, _job(export), export)
+    root = tmp_path / "models" / "_registered"
+    shutil.copytree(root / "m04-lgbm", root / "OTHER")
+    assert DiskModelArtifacts(tmp_path / "models").files("OTHER", "1") is None
+
+
+def test_a_missing_export_is_a_refusal(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    job = _job(export)
+    with pytest.raises(LocalTrainingRefused, match="export"):
+        _run(conn, tmp_path, job, tmp_path / "missing.jsonl")
+
+
+def test_the_registered_folder_is_never_a_model_id(tmp_path: Path) -> None:
+    """`ColabRunner` copies to `<root>/<model_id>/`; ids start alphanumeric, so no job's
+    copy can land in `_registered`."""
+    with pytest.raises(ValueError):
+        _job(_export(tmp_path), model_id="_registered")

@@ -11,10 +11,11 @@ a diagnostic (`colab_import.trusted_card`). `train_and_register`:
    a caller registering a real model must read it from a clean checkout (not built yet);
 3. trains `job_config(job)` on the job's fold (`trainer.train`), builds the card (SHADOW
    only), writes `card.json` and `weights.json` under
-   `<artifacts>/registered/<model_id>/<version>/`, and proposes it as a candidate
+   `<artifacts>/_registered/<model_id>/<version>/`, and proposes it as a candidate
    (`ModelLifecycle.propose_candidate`, which registers the card's manifest). A refusal or
    exception removes the files, so nothing is half-registered; a killed process can leave
-   unregistered files, which never load (they are not the registered card) and block that
+   unregistered files, which never load (`load_model` and `load_for_evaluation` refuse a
+   card with no registered manifest) and block that
    version until removed by hand.
 
 The card is SHADOW only, as every new candidate: a version for DEMO is a later decision
@@ -50,7 +51,7 @@ from app.storage.registry import UnknownSubject, split_ref
 __all__ = ["CARD", "WEIGHTS", "DiskModelArtifacts", "LocalTrainingRefused", "train_and_register"]
 
 _NAME = re.compile(_ID)
-REGISTERED = "registered"
+REGISTERED = "_registered"  # no job id starts with "_" (`_ID`), so no Colab copy lands here
 log = logging.getLogger(__name__)
 
 
@@ -65,7 +66,7 @@ def _plain(name: str) -> str:
 
 
 class DiskModelArtifacts:
-    """Registered models' card and weights on disk: `<root>/registered/<model_id>/<version>/`,
+    """Registered models' card and weights on disk: `<root>/_registered/<model_id>/<version>/`,
     apart from `ColabRunner`'s `<root>/<model_id>/<version>/` copies of a VM's files."""
 
     def __init__(self, root: Path) -> None:
@@ -83,7 +84,7 @@ class DiskModelArtifacts:
                 return None
             card = ModelCard.model_validate_json(card_path.read_bytes())
             weights = weights_path.read_bytes()
-        except (OSError, ValueError) as exc:  # not a plain name, unreadable, or corrupt
+        except (OSError, ValueError, RecursionError) as exc:  # not plain, unreadable, corrupt
             log.warning("M04: no model files for %s@%s: %s", model_id, version, exc)
             return None
         if (card.model_id, card.model_version) != (model_id, version):  # case-folding disks
@@ -129,7 +130,10 @@ def train_and_register(
         raise LocalTrainingRefused(str(exc)) from None
     if target.exists() or lifecycle.registry.get("model", job.model_id, job.model_version):
         raise LocalTrainingRefused(f"model {job.model_id}@{job.model_version} already exists")
-    data = export.read_bytes()
+    try:
+        data = export.read_bytes()
+    except OSError as exc:
+        raise LocalTrainingRefused(f"the export cannot be read: {exc}") from None
     _check_inputs(job, data, lifecycle, dataset_ref=dataset_ref, code_commit=code_commit)
     try:
         config = job_config(job)
