@@ -441,6 +441,7 @@ TAMPERS = {
     "unbound": (lambda out: _edit_json(out / vm.MANIFEST, job={"job_id": "other"}), "bound"),
     "other-config": (lambda out: _rebind(out, config={"learning_rate": 9}), "bound"),
     "other-entrypoint": (lambda out: _rebind(out, entrypoint="app.x"), "bound"),
+    "other-fold": (lambda out: _rebind(out, fold=1), "bound"),
     "bad-card": (lambda out: _rehash_card(out, horizon_bars=0), "not a valid ModelCard"),
     "manifest-not-an-object": (lambda out: (out / vm.MANIFEST).write_text("[]"), "not bound"),
     "manifest-files-extra-key": (

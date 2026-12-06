@@ -36,8 +36,8 @@ CARD = "card.json"
 WEIGHTS = "weights.json"
 RETURN_FILES = (MANIFEST, CARD, WEIGHTS)
 BINDING = (
-    "job_id", "protocol_hash", "code_sha", "code_hash", "dataset_hash", "seeds", "config",
-    "entrypoint", "model_id", "model_version",
+    "job_id", "protocol_hash", "code_sha", "code_hash", "dataset_hash", "seeds", "fold",
+    "config", "entrypoint", "model_id", "model_version",
 )  # fmt: skip
 
 
