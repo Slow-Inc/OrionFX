@@ -1,7 +1,7 @@
 """Train a model locally from a pinned job and register it (#159 slice 2; PRD #120).
 
 The registered model is never the VM's: boosting one fold's five seeds at real size takes
-about a minute here, worst case (`docs/research/m04-local-training/`, #159), so the
+one to two minutes here, worst case (`docs/research/m04-local-training/`, #159), so the
 trusted artifact is built by trusted code from trusted inputs and a Colab return is only
 a diagnostic (`colab_import.trusted_card`). `train_and_register`:
 1. refuses unless `code_commit` is the job's commit, the export's bytes are the job's
@@ -107,18 +107,17 @@ def train_and_register(
     """Train the job's model here and register it as a SHADOW candidate; returns its card."""
     if not evidence_refs:  # the card refuses it, but only after training
         raise LocalTrainingRefused("a candidate needs evidence refs")
-    data = export.read_bytes()
-    _check_inputs(job, data, lifecycle, dataset_ref=dataset_ref, code_commit=code_commit)
-    store = DiskModelArtifacts(artifacts)
-    target = store.directory(job.model_id, job.model_version)
+    target = DiskModelArtifacts(artifacts).directory(job.model_id, job.model_version)
     if target.exists() or lifecycle.registry.get("model", job.model_id, job.model_version):
         raise LocalTrainingRefused(f"model {job.model_id}@{job.model_version} already exists")
+    data = export.read_bytes()
+    _check_inputs(job, data, lifecycle, dataset_ref=dataset_ref, code_commit=code_commit)
     try:
         config = job_config(job)
         rows = [json.loads(line) for line in data.decode("utf-8").splitlines() if line]
         model = train(rows, config, fold=job.fold, dataset_ref=dataset_ref,
                       code_commit=code_commit)  # fmt: skip
-    except (ImportRefused, ValueError) as exc:  # LeakSuspected, TrainingRefused, bad rows
+    except (ImportRefused, ValueError, KeyError, TypeError) as exc:  # leaks, bad rows
         raise LocalTrainingRefused(f"training refused: {exc}") from None
     card = model.card(model_id=job.model_id, model_version=job.model_version,
                       evidence_refs=evidence_refs).model_copy(

@@ -18,7 +18,7 @@
 
 **Shipped:** #241 (`aeeffdf`): `app/learning/colab_import.trusted_card` refuses weights that are not the job's config, seeds, fold and commit; checks each booster's hash, shape, parameter record and tree size before it scores; refits the temperature (inside the trainer's range, compared by log loss) and recomputes cutoff, ranges and metrics on the job's fold; fails closed on non-finite values. `JobSpec.fold` pinned and bound into the manifest.
 
-**Not shipped:** registration (slice 2). Measured: one fold trains locally in ≈ 1 min worst case, so slice 2 trains the registered model locally and registers no VM bytes.
+**Not shipped:** registration (slice 2). Measured: one fold trains locally in ≈ 1–2 min worst case, so slice 2 trains the registered model locally and registers no VM bytes.
 
 **Evidence:** #241 review rounds; #159 comments 7453184244, 7453194030, 7453221769, 7453230276.
 

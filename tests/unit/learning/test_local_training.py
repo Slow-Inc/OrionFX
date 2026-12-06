@@ -267,3 +267,44 @@ def test_no_evidence_is_refused_before_training(conn: sqlite3.Connection, tmp_pa
     _save_dataset(conn, export)
     with pytest.raises(LocalTrainingRefused, match="evidence"):
         _run(conn, tmp_path, _job(export), export, evidence_refs=[])
+
+
+def test_an_export_that_is_not_the_jobs_bytes_is_refused_by_the_bytes_check(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """The dataset is registered with the job's hash: only the export's bytes differ."""
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    job = _job(export)
+    other = tmp_path / "other"
+    other.mkdir()
+    with pytest.raises(LocalTrainingRefused, match="export's bytes"):
+        _run(conn, tmp_path, job, _export(other, training_rows.rows(seed=7)))
+
+
+def test_leftover_unregistered_files_block_the_version_and_stay(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    left = tmp_path / "models" / "m04-lgbm" / "1"
+    left.mkdir(parents=True)
+    (left / "card.json").write_text("left", encoding="utf-8")
+    with pytest.raises(LocalTrainingRefused, match="already"):
+        _run(conn, tmp_path, _job(export), export)
+    assert (left / "card.json").read_text(encoding="utf-8") == "left"
+
+
+def test_rows_that_are_not_objects_are_refused(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    export = tmp_path / "dataset.jsonl"
+    export.write_bytes(b"[1, 2]\n")
+    _save_dataset(conn, export)
+    with pytest.raises(LocalTrainingRefused, match="training refused"):
+        _run(conn, tmp_path, _job(export), export)
+
+
+def test_disk_artifacts_are_none_with_only_one_file(tmp_path: Path) -> None:
+    folder = tmp_path / "m04-lgbm" / "1"
+    folder.mkdir(parents=True)
+    (folder / "card.json").write_text("{}", encoding="utf-8")
+    assert DiskModelArtifacts(tmp_path).files("m04-lgbm", "1") is None
