@@ -434,3 +434,11 @@ def test_the_registered_folder_is_never_a_model_id(tmp_path: Path) -> None:
     copy can land in `_registered`."""
     with pytest.raises(ValueError):
         _job(_export(tmp_path), model_id="_registered")
+
+
+def test_the_jobs_fold_reaches_the_trainer(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    """The fixture rows are all fold 0: a fold-1 job has nothing to train on."""
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    with pytest.raises(LocalTrainingRefused, match="training refused"):
+        _run(conn, tmp_path, _job(export, fold=1), export)
