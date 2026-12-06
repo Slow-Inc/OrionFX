@@ -1,6 +1,6 @@
 """A model is trained locally from a pinned job and registered through the adapter path
 (#159 slice 2). No VM bytes are registered: the export's bytes must be the job's dataset
-and the registered dataset's, the code must be the job's commit, the card is SHADOW only,
+and the registered dataset's, the code must be the job's commit, the card supports SHADOW and DEMO (never LIVE),
 and the files on disk load only through the hash-checked adapter."""
 
 import json
