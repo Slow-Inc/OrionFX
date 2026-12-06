@@ -158,3 +158,46 @@ def test_the_leak_checks_run_as_in_training() -> None:
         for r in rows]  # fmt: skip
     with pytest.raises(ImportRefused, match="leak"):
         trusted_card(_model().weights, leaky, job=_job(), dataset_ref=D_REF, evidence_refs=REFS)
+
+
+def test_weights_whose_header_disagrees_with_the_config_are_refused_before_scoring() -> None:
+    for change, words in (
+        ({"classes": ["UP", "FLAT", "DOWN"]}, "class order"),
+        ({"features": list(reversed(TINY.features))}, "features"),
+        ({"label_version": "tb.v0"}, "label version"),
+        ({"feature_schema": "m04.transforms.v2"}, "feature schema"),
+    ):
+        with pytest.raises(ImportRefused, match=f"header: {words}"):
+            _card(_edited(change))
+
+
+def test_malformed_headers_and_records_are_refused() -> None:
+    with pytest.raises(ImportRefused, match=r"not m04.lightgbm.v1"):
+        _card(_edited({"format": "other"}))
+    with pytest.raises(ImportRefused, match=r"not m04.lightgbm.v1"):
+        _card(b"[1, 2]")
+    with pytest.raises(ImportRefused, match="training record"):
+        _card(_edited({"training": {"fold": -1}}))
+    with pytest.raises(ImportRefused, match="carries seeds"):
+        _card(_model().weights, _job(config={**_job().config, "seeds": [1, 2, 3]}))
+
+
+def test_a_fold_with_no_rows_or_rows_of_another_schema_is_refused() -> None:
+    weights = _model().weights
+    rows = training_rows.rows()
+    no_cal = [r for r in rows if training_rows.part(r) != "validation"]
+    with pytest.raises(ImportRefused, match="no labelled train or validation rows"):
+        trusted_card(weights, no_cal, job=_job(), dataset_ref=D_REF, evidence_refs=REFS)
+    other = [{**r, "feature_schema": "m02.features.v2"} for r in rows]
+    with pytest.raises(ImportRefused, match="do not read as the job's config"):
+        trusted_card(weights, other, job=_job(), dataset_ref=D_REF, evidence_refs=REFS)
+
+
+def test_the_fold_is_non_negative_and_bound_into_the_returned_manifest() -> None:
+    from pydantic import ValidationError
+
+    from app.learning import colab_vm
+
+    with pytest.raises(ValidationError):
+        _job(fold=-1)
+    assert colab_vm.binding(_job(fold=2).model_dump(mode="json"))["fold"] == 2

@@ -23,6 +23,11 @@ cutoff and in-sample "validation" metrics. Nothing computed from the weights can
 that. So these metrics are as-if fold k, and a promotion input must not rest on scoring
 this model over history it could have seen (#159, residual; the registration slice
 answers it before anything registers).
+
+**Not wired yet.** No production code calls `trusted_card`: `verify_return` still returns
+the VM's card, and `dataset_ref` is the caller's (`JobSpec` pins only the dataset's path
+and hash). The registration slice wires it, derives the ref from the job and checks the
+dataset bytes against `dataset_hash`.
 """
 
 import json
@@ -49,8 +54,9 @@ __all__ = ["ImportRefused", "job_config", "trusted_card"]
 LOSS_EPSILON = 1e-9
 """[PROPOSED] How far the weighted log loss on the calibration slice at the stated
 temperature may exceed the loss at the locally refitted one. The loss is flat at its
-minimum, so comparing losses, not temperatures, tolerates a different BLAS or CPU on the
-VM. Not calibrated: no real Colab return exists yet (#159)."""
+minimum, so comparing losses, not temperatures, is meant to tolerate a different BLAS or
+CPU on the VM. That is a guess: the value is not calibrated, because no real Colab return
+exists yet (#159), and the tests perturb T on one machine only."""
 
 
 class ImportRefused(ValueError):
@@ -101,6 +107,14 @@ def _config(w: dict[str, Any], record: TrainingRecord, job: JobSpec) -> LightGBM
     config = job_config(job)
     if raw != config.as_json or record.seeds != config.seeds:
         raise ImportRefused("the weights' config or seeds are not the job's config")
+    for ok, what in (
+        (w.get("classes") == list(adapter.CLASSES), "class order"),
+        (w.get("features") == config.features, "features"),
+        (w.get("label_version") == config.label_version, "label version"),
+        (w.get("feature_schema") == config.feature_schema, "feature schema"),
+    ):  # checked before any booster scores a row in that order
+        if not ok:
+            raise ImportRefused(f"the weights' header: {what} is not the job config's")
     return config
 
 
