@@ -62,6 +62,12 @@ CPU on the VM. That is a guess: the value is not calibrated, because no real Col
 exists yet (#159), and the tests perturb T on one machine only."""
 
 
+TEMPERATURE_RANGE = (0.05, 20.0)
+"""The open range of T the trainer can fit (`_fit_temperature` searches 1/T in [0.05, 20]
+and refuses an optimum on an edge). A stated T outside it was not fitted by the trainer;
+a tiny one would also overflow `calibrate` to NaN."""
+
+
 class ImportRefused(ValueError):
     """The weights are not the job's model on the named dataset, or are malformed."""
 
@@ -192,8 +198,9 @@ def _temperature(w: dict[str, Any]) -> float:
         t = float(parsed)
     except (TypeError, ValueError, InvalidOperation):
         raise ImportRefused(f"the temperature {raw!r} is not a decimal string") from None
-    if not (math.isfinite(t) and t > 0):
-        raise ImportRefused(f"a bad temperature {t}")
+    if not (TEMPERATURE_RANGE[0] < t < TEMPERATURE_RANGE[1]):
+        raise ImportRefused(f"the temperature {raw!r} is outside the trainer's search range"
+                            f" {TEMPERATURE_RANGE}")  # fmt: skip
     return t
 
 
@@ -205,6 +212,9 @@ def _check_temperature(stated: float, cal_probs: NDArray[np.float64],
         raise ImportRefused(f"the temperature cannot be refitted: {exc}") from None
     at_stated = log_loss(adapter.calibrate(cal_probs, stated), y, w)
     at_refit = log_loss(adapter.calibrate(cal_probs, refit), y, w)
+    if not (math.isfinite(at_stated) and math.isfinite(at_refit)):  # fail closed on NaN
+        raise ImportRefused(f"the calibration slice's log loss is not finite ({at_stated},"
+                            f" {at_refit})")  # fmt: skip
     if at_stated - at_refit > LOSS_EPSILON:
         raise ImportRefused(f"the temperature {stated!r} is not the calibration slice's"
                             f" (refit {refit!r}; log loss {at_stated} > {at_refit})")  # fmt: skip
@@ -250,6 +260,8 @@ def trusted_card(
         cal_probs = adapter.seed_probs(boosters, cal.x)
     except lgb.basic.LightGBMError as exc:
         raise ImportRefused(f"the boosters fail to score the calibration slice: {exc}") from None
+    if not np.isfinite(cal_probs).all():
+        raise ImportRefused("the boosters score the calibration slice to non-finite values")
     _check_temperature(temperature, cal_probs, cal.y, w_cal)
 
     # The trainer's cutoff rule (`train`), duplicated: `trainer.py` is pinned for protocol
@@ -265,6 +277,8 @@ def trusted_card(
 
     prior = class_prior(tr.y)
     report = fold_report(adapter.calibrate(cal_probs, temperature), cal.y, prior, w_cal)
+    if not all(map(math.isfinite, (report.brier, report.baseline_brier, report.log_loss))):
+        raise ImportRefused("the recomputed validation metrics are not finite")
     both = np.concatenate([fit.x, stop.x, cal.x])
     dec = trainer._dec
     model = TrainedModel(

@@ -261,3 +261,27 @@ def test_config_and_temperature_strings_that_do_not_parse_are_refused() -> None:
         _card(_model().weights, _job(config={"bogus": 1}))
     with pytest.raises(ImportRefused, match="temperature"):
         _card(_edited({"temperature": "abc"}))
+
+
+def test_a_temperature_outside_the_trainers_search_range_is_refused() -> None:
+    """A tiny T overflows `calibrate` to NaN, and NaN compares False: the check must fail
+    closed, not pass a NaN loss (OpenCode on #241)."""
+    for t in ("1e-320", "0.01", "25"):
+        with pytest.raises(ImportRefused, match="search range"):
+            _card(_edited({"temperature": t}))
+
+
+def test_a_booster_with_more_rounds_than_the_config_is_refused() -> None:
+    """A job of 20 rounds; one booster spliced in from a 200-round run, its parameter
+    record rewritten to claim 20."""
+    short = TINY.model_copy(update={"num_boost_round": 20})
+    base = train(training_rows.rows(), short, dataset_ref=D_REF, code_commit=COMMIT)
+    text = json.loads(_model().weights)["boosters"][0]["model"]
+    assert text.count("Tree=") > 20 * 3
+    forged = text.replace("[num_iterations: 200]", "[num_iterations: 20]")
+    w = json.loads(base.weights)
+    b = [dict(x) for x in w["boosters"]]
+    b[0] = {**b[0], "model": forged, "sha256": sha256_ref(forged.encode())}
+    job = _job(config={**_job().config, "num_boost_round": 20})
+    with pytest.raises(ImportRefused, match="more trees"):
+        _card(canonical_json({**w, "boosters": b}), job)
