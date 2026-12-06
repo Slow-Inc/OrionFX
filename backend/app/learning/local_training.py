@@ -167,7 +167,9 @@ def running_commit(repo: Path, *, files: list[Path] | None = None) -> str:
       HEAD's tree in this checkout (not another checkout, not an ignored `.pyd` or `build/`
       copy) whose bytes hash to HEAD's blob (`git status` hides a file marked
       assume-unchanged or skip-worktree).
-    Residuals, not seen: edits, a checkout or a stash after the import; a stale `.pyc`
+    Residuals, not seen: edits, a checkout or a stash after the import; an `app` module
+    first imported after this check (none on the training path today, which imports at
+    module load); a stale `.pyc`
     whose header matches its source; third-party code shadowed through cwd or PYTHONPATH
     (the card records the lightgbm and numpy versions it ran)."""
     git = shutil.which("git")

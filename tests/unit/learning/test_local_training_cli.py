@@ -54,7 +54,8 @@ def test_a_change_outside_the_code_paths_does_not_matter(tmp_path: Path) -> None
     repo = _repo(tmp_path)
     (repo / "notes.md").write_text("edited", encoding="utf-8")
     (repo / "scratch.txt").write_text("new", encoding="utf-8")
-    assert running_commit(repo, files=[repo / "backend" / "app" / "__init__.py"])
+    head = _git(repo, "rev-parse", "HEAD")
+    assert running_commit(repo, files=[repo / "backend" / "app" / "__init__.py"]) == head
 
 
 @pytest.mark.parametrize("path", ["backend/app/__init__.py", "backend/app/new.py",
@@ -238,3 +239,19 @@ def test_a_module_hidden_from_git_status_is_compared_by_content(tmp_path: Path, 
     assert _git(repo, "status", "--porcelain") == ""
     with pytest.raises(LocalTrainingRefused, match="not HEAD's"):
         running_commit(repo, files=[init])
+
+
+@pytest.mark.parametrize(("extra", "expected"), [([], "."), (["--repo", "some/checkout"],
+                                                              "some/checkout")])  # fmt: skip
+def test_the_cli_checks_the_repo_it_is_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: list[str], expected: str
+) -> None:
+    seen: list[Path] = []
+
+    def record(repo: Path, **kw: Any) -> str:
+        seen.append(repo)
+        raise LocalTrainingRefused("stop here")
+
+    monkeypatch.setattr(module, "running_commit", record)
+    assert main([*_inputs(tmp_path, "c" * 40), *extra]) == 2
+    assert seen == [Path(expected)]
