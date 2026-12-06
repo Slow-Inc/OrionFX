@@ -20,7 +20,10 @@ are the job's config, seeds, fold and commit, and that the card's numbers are co
 locally on that fold. It cannot prove which rows the boosters were trained on: boosters
 fitted on later data, or on the calibration slice itself, would pass, with an understated
 cutoff and in-sample "validation" metrics. Nothing computed from the weights can show
-that. So these metrics are as-if fold k, and a promotion input must not rest on scoring
+that. Likewise for hyperparameters: each booster's recorded parameters must be the job
+config's and its trees must fit the config's leaves and rounds, but parameters that leave
+no mark on the trees (regularisation, sampling) are only as true as that record. So these
+metrics are as-if fold k, and a promotion input must not rest on scoring
 this model over history it could have seen (#159, residual; the registration slice
 answers it before anything registers).
 
@@ -141,16 +144,52 @@ def _boosters(w: dict[str, Any], config: LightGBMConfig) -> tuple[lgb.Booster, .
         if shape != (len(config.features), len(adapter.CLASSES)):  # before it ever predicts
             raise ImportRefused(f"booster seed {seed} does not score 3 classes of the config's"
                                 f" {len(config.features)} features")  # fmt: skip
+        _check_trained_as(booster, config, seed)
         out.append(booster)
     return tuple(out)
+
+
+_RECORDED = ("objective", "num_class", "num_leaves", "max_depth", "min_data_in_leaf",
+             "learning_rate", "feature_fraction", "bagging_fraction", "bagging_freq",
+             "lambda_l2", "max_bin", "seed")  # fmt: skip
+"""The training parameters LightGBM writes into a booster's text (`parameters:`)."""
+
+
+def _check_trained_as(booster: lgb.Booster, config: LightGBMConfig, seed: Any) -> None:
+    """The booster's own parameter record must be `config.params(seed)`, and its trees
+    must fit inside the config's leaves and rounds. The record is text the VM wrote, so
+    the structure check is the part a forged record cannot pass; parameters that leave no
+    mark on the trees (regularisation, sampling) stay unproven (module docstring)."""
+    want = config.params(seed)
+    got = booster.params
+    off = [k for k in _RECORDED
+           if not (got.get(k) == want[k] or (isinstance(want[k], float)
+                   and isinstance(got.get(k), (int, float))
+                   and math.isclose(float(got[k]), want[k], rel_tol=1e-9)))]  # fmt: skip
+    if off:
+        raise ImportRefused(f"booster seed {seed}: its recorded training parameters {off}"
+                            " are not the job config's")  # fmt: skip
+    try:
+        trees = booster.dump_model()["tree_info"]
+    except (lgb.basic.LightGBMError, KeyError, TypeError) as exc:
+        raise ImportRefused(f"booster seed {seed} cannot be inspected: {exc}") from None
+    if any(t.get("num_leaves", 0) > config.num_leaves for t in trees):
+        raise ImportRefused(f"booster seed {seed} has a tree with more leaves than the job"
+                            f" config's num_leaves {config.num_leaves}")  # fmt: skip
+    if len(trees) > config.num_boost_round * len(adapter.CLASSES):
+        raise ImportRefused(f"booster seed {seed} has more trees than the job config's"
+                            f" {config.num_boost_round} rounds")  # fmt: skip
 
 
 def _temperature(w: dict[str, Any]) -> float:
     raw = w.get("temperature")
     try:
-        if not isinstance(raw, str) or not Decimal(raw).is_finite():
+        if not isinstance(raw, str):
             raise TypeError
-        t = float(Decimal(raw))
+        parsed = Decimal(raw)
+        if not parsed.is_finite():
+            raise TypeError
+        t = float(parsed)
     except (TypeError, ValueError, InvalidOperation):
         raise ImportRefused(f"the temperature {raw!r} is not a decimal string") from None
     if not (math.isfinite(t) and t > 0):
@@ -207,7 +246,10 @@ def trusted_card(
     except (ValueError, KeyError, TypeError) as exc:
         raise ImportRefused(f"the dataset rows do not read as the job's config: {exc}") from None
     w_cal = uniqueness(cal.start, cal.end)
-    cal_probs = adapter.seed_probs(boosters, cal.x)
+    try:
+        cal_probs = adapter.seed_probs(boosters, cal.x)
+    except lgb.basic.LightGBMError as exc:
+        raise ImportRefused(f"the boosters fail to score the calibration slice: {exc}") from None
     _check_temperature(temperature, cal_probs, cal.y, w_cal)
 
     # The trainer's cutoff rule (`train`), duplicated: `trainer.py` is pinned for protocol

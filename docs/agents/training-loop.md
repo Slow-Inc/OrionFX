@@ -90,7 +90,7 @@ Status: **LIVING** (2026-11-28). This is the operating manual for the autonomous
 - the protocol hash and the config;
 - the local export path and its `dataset_hash`;
 - the 40-hex code SHA;
-- the seeds and the entrypoint;
+- the seeds, the walk-forward `fold` (#159; default 0) and the entrypoint;
 - the model id and version;
 - `timeout_s`.
 
@@ -127,7 +127,7 @@ uv run python -m app.learning.colab_runner run data/bundles/<job>/job.json --db 
 - **Verification.** The checks, in order:
   - **The tar.** `out.tar` must be at most 256 MiB, checked after the download. It must be a plain, uncompressed tar holding exactly `manifest.json`, `card.json` and `weights.json`, all regular files.
   - **The hashes.** Every sha256 must match the manifest.
-  - **The binding.** The manifest must echo these job fields: job id, protocol hash, code SHA, `code_hash`, dataset hash, seeds, config, entrypoint, and model id and version.
+  - **The binding.** The manifest must echo these job fields: job id, protocol hash, code SHA, `code_hash`, dataset hash, seeds, fold, config, entrypoint, and model id and version.
     - A bundle without `code_hash` is refused by the scan, before any VM starts. Re-bundle older jobs.
     - A job whose `code_sha` pins a commit from before this binding was extended is refused only after the VM has run. The VM-side binding comes from the pinned commit's `colab_vm.py`, so the mismatch shows up only in the returned manifest. Pin a commit that has this change.
   - **The card.** It must be a valid `ModelCard` for this job and must name the weights' hash. It may not claim anything the VM cannot prove: `supported_modes` must be exactly SHADOW (DEMO and LIVE are refused, and so is an omitted field, because the default is SHADOW+DEMO); `calibrated` must be false; there must be no `evidence_refs` and no `validation` metrics. Validation is recomputed locally, by trusted code (#159, with #130 and #132).

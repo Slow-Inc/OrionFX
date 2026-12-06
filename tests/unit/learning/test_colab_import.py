@@ -226,3 +226,38 @@ def test_too_few_rows_to_split_is_named_as_such() -> None:
     with pytest.raises(ImportRefused, match="cannot split"):
         trusted_card(_model().weights, train_rows + cal, job=_job(), dataset_ref=D_REF,
                      evidence_refs=REFS)  # fmt: skip
+
+
+def _swap_booster(index: int, text: str) -> bytes:
+    w = json.loads(_model().weights)
+    b = [dict(x) for x in w["boosters"]]
+    b[index] = {**b[index], "model": text, "sha256": sha256_ref(text.encode())}
+    return _edited({"boosters": b})
+
+
+def test_a_booster_whose_own_parameters_are_not_the_jobs_is_refused() -> None:
+    """The booster text records the parameters it was trained with; a VM declaring the
+    job's config over a booster trained otherwise is refused on that record."""
+    text = json.loads(_model().weights)["boosters"][0]["model"]
+    assert "[num_leaves: 4]" in text
+    with pytest.raises(ImportRefused, match="parameters"):
+        _card(_swap_booster(0, text.replace("[num_leaves: 4]", "[num_leaves: 9]")))
+
+
+def test_a_booster_whose_trees_exceed_the_configs_leaves_is_refused() -> None:
+    """Even with its parameter record rewritten, a tree bigger than the job's
+    `num_leaves` shows it was not trained under the job's config."""
+    bigger = train(training_rows.rows(), TINY.model_copy(update={"num_leaves": 12,
+                   "max_depth": 6}), dataset_ref=D_REF, code_commit=COMMIT)  # fmt: skip
+    text = json.loads(bigger.weights)["boosters"][0]["model"]
+    forged = text.replace("[num_leaves: 12]", "[num_leaves: 4]").replace(
+        "[max_depth: 6]", "[max_depth: 3]")  # fmt: skip
+    with pytest.raises(ImportRefused, match="leaves"):
+        _card(_swap_booster(0, forged))
+
+
+def test_config_and_temperature_strings_that_do_not_parse_are_refused() -> None:
+    with pytest.raises(ImportRefused, match="not a LightGBMConfig"):
+        _card(_model().weights, _job(config={"bogus": 1}))
+    with pytest.raises(ImportRefused, match="temperature"):
+        _card(_edited({"temperature": "abc"}))
