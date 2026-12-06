@@ -2,8 +2,9 @@
 
 The VM is untrusted (`colab_runner.verify_return`): its `card.json` may not claim
 calibration, evidence or validation metrics, and its cutoff, feature ranges and training
-record are only what it says. So the card that gets registered is rebuilt here, by trusted
-local code, from three inputs, never from the VM's card:
+record are only what it says. So the card a VM's return is judged by is rebuilt here,
+by trusted local code, from three inputs, never from the VM's card (it is compared, never
+registered: see below):
 - the weights file the runner verified (`m04.lightgbm.v1`, read as plain JSON);
 - the job, as the local `run.json` records it: the config, seeds, fold and commit the job
   pinned, which the weights must name exactly; and
