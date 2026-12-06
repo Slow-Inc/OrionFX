@@ -501,9 +501,10 @@ def test_the_lifecycle_can_promote_it_to_shadow_and_demo_as_autonomy_does(
     _save_dataset(conn, export)
     _run(conn, tmp_path, _job(export), export)
     life = ModelLifecycle(conn, ArtifactRegistry(conn), DatasetStore(conn))
-    life.promote("m04-lgbm", "1", modes=[Mode.SHADOW, Mode.DEMO], evidence_refs=["e:1"],
-                 policy_ref="policy:p@1", approved_by=SYSTEM_ACTOR,
-                 approval_ref="autonomy:p@1")  # fmt: skip
+    approved = life.promote("m04-lgbm", "1", modes=[Mode.SHADOW, Mode.DEMO],
+                            evidence_refs=["e:1"], policy_ref="policy:p@1",
+                            approved_by=SYSTEM_ACTOR, approval_ref="autonomy:p@1")  # fmt: skip
+    assert approved.allowed_modes == [Mode.SHADOW, Mode.DEMO]  # not narrowed to SHADOW
     with pytest.raises(LifecycleRefused, match="does not support"):
         life.promote("m04-lgbm", "1", modes=[Mode.LIVE], evidence_refs=["e:1"],
                      policy_ref="policy:p@1", approved_by=OWNER_ACTOR,
