@@ -27,10 +27,10 @@ metrics are as-if fold k, and a promotion input must not rest on scoring
 this model over history it could have seen (#159, residual; the registration slice
 answers it before anything registers).
 
-**Not wired yet.** No production code calls `trusted_card`: `verify_return` still returns
-the VM's card, and `dataset_ref` is the caller's (`JobSpec` pins only the dataset's path
-and hash). The registration slice wires it, derives the ref from the job and checks the
-dataset bytes against `dataset_hash`.
+**A diagnostic, never a registration path.** A VM's card or weights are never
+registered: `local_training.train_and_register` trains the registered model locally from
+the pinned job (#159 slice 2). `trusted_card` checks a Colab return against that job, so a
+VM run can be compared with the local one; `dataset_ref` here is the caller's.
 """
 
 import json

@@ -1,0 +1,269 @@
+"""A model is trained locally from a pinned job and registered through the adapter path
+(#159 slice 2). No VM bytes are registered: the export's bytes must be the job's dataset
+and the registered dataset's, the code must be the job's commit, the card is SHADOW only,
+and the files on disk load only through the hash-checked adapter."""
+
+import json
+import sqlite3
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from tests.support import training_rows
+from tests.support.training_rows import TINY
+
+from app.core.contracts import sha256_ref
+from app.core.enums import Mode
+from app.learning.autonomy import ModelArtifacts
+from app.learning.colab_import import job_config
+from app.learning.colab_job import JobSpec
+from app.learning.lifecycle import (
+    DatasetManifest,
+    DatasetStore,
+    LifecycleRefused,
+    ModelLifecycle,
+    Split,
+)
+from app.learning.local_training import (
+    DiskModelArtifacts,
+    LocalTrainingRefused,
+    train_and_register,
+)
+from app.learning.trainer import ADAPTER_MODULE, adapter_hash
+from app.prediction.adapters.lightgbm_native import config_hash
+from app.prediction.engine import Refused, load_for_evaluation
+from app.storage.artifacts import ArtifactLoader
+from app.storage.db import connect, migrate
+from app.storage.registry import ArtifactRegistry
+
+COMMIT = "c" * 40
+D_REF = "synthetic@1"
+T0 = datetime(2026, 2, 1, tzinfo=UTC)
+
+
+@pytest.fixture
+def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    c = connect(tmp_path / "t.db")
+    migrate(c)
+    yield c
+    c.close()
+
+
+def _export(tmp_path: Path, rows: list[dict[str, Any]] | None = None) -> Path:
+    data = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows or training_rows.rows())
+    path = tmp_path / "dataset.jsonl"
+    path.write_bytes(data.encode("utf-8"))
+    return path
+
+
+def _save_dataset(conn: sqlite3.Connection, export: Path, version: str = "1") -> None:
+    day = timedelta(days=1)
+    DatasetStore(conn).save(DatasetManifest(
+        dataset_id="synthetic", version=version, source_refs=["synthetic"],
+        window_start=T0, window_end=T0 + 30 * day,
+        splits=[Split(name="train", start=T0, end=T0 + 20 * day),
+                Split(name="validation", start=T0 + 20 * day, end=T0 + 30 * day)],
+        content_hash=sha256_ref(export.read_bytes()),
+    ))  # fmt: skip
+
+
+def _job(export: Path, **change: Any) -> JobSpec:
+    config = {k: v for k, v in TINY.as_json.items() if k != "seeds"}
+    fields: dict[str, Any] = {
+        "job_id": "j1", "protocol_hash": "sha256:" + "0" * 64, "config": config,
+        "dataset_path": str(export), "dataset_hash": sha256_ref(export.read_bytes()),
+        "code_sha": COMMIT, "seeds": TINY.seeds, "model_id": "m04-lgbm", "model_version": "1",
+    }  # fmt: skip
+    fields.update(change)
+    return JobSpec(**fields)
+
+
+def _run(conn: sqlite3.Connection, tmp_path: Path, job: JobSpec, export: Path,
+         **kw: Any) -> Any:  # fmt: skip
+    args: dict[str, Any] = {
+        "dataset_ref": D_REF,
+        "code_commit": COMMIT,
+        "evidence_refs": [f"dataset:{D_REF}"],
+    }
+    args.update(kw)
+    lifecycle = ModelLifecycle(conn, ArtifactRegistry(conn), DatasetStore(conn))
+    return train_and_register(job, export, lifecycle=lifecycle,
+                              artifacts=tmp_path / "models", **args)  # fmt: skip
+
+
+def test_a_local_model_is_registered_as_a_shadow_candidate_and_loads_by_adapter(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    card = _run(conn, tmp_path, _job(export), export)
+    assert card.supported_modes == [Mode.SHADOW] and card.calibrated
+    assert card.artifact_hash == adapter_hash() and card.training.code_commit == COMMIT
+    assert card.training.dataset_ref == D_REF and card.training.fold == 0
+    registry = ArtifactRegistry(conn)
+    assert registry.get("model", "m04-lgbm", "1") == card.manifest()
+    life = ModelLifecycle(conn, registry, DatasetStore(conn))
+    assert life.candidate("m04-lgbm", "1") is not None
+    files = DiskModelArtifacts(tmp_path / "models").files("m04-lgbm", "1")
+    assert files is not None and files.card == card and files.module == ADAPTER_MODULE
+    assert sha256_ref(files.weights) == card.weights_hash
+    loader = ArtifactLoader(registry, allowed_packages=("app.prediction.adapters",))
+    model = load_for_evaluation(loader, registry, card=files.card, weights=files.weights,
+                                module=files.module)  # fmt: skip
+    assert model.predictor.card == card
+
+
+def test_weights_changed_on_disk_do_not_load(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    _run(conn, tmp_path, _job(export), export)
+    weights = tmp_path / "models" / "m04-lgbm" / "1" / "weights.json"
+    w = json.loads(weights.read_bytes())
+    w["temperature"] = "1.0"
+    weights.write_text(json.dumps(w), encoding="utf-8")
+    files = DiskModelArtifacts(tmp_path / "models").files("m04-lgbm", "1")
+    assert files is not None
+    registry = ArtifactRegistry(conn)
+    loader = ArtifactLoader(registry, allowed_packages=("app.prediction.adapters",))
+    with pytest.raises(Refused, match="weights"):
+        load_for_evaluation(loader, registry, card=files.card, weights=files.weights,
+                            module=files.module)  # fmt: skip
+
+
+def test_the_export_must_be_the_jobs_and_the_registered_datasets(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    with pytest.raises(LocalTrainingRefused, match="dataset_hash"):
+        _run(conn, tmp_path, _job(export, dataset_hash="sha256:" + "1" * 64), export)
+    with pytest.raises(LocalTrainingRefused, match="not registered"):
+        _run(conn, tmp_path, _job(export), export, dataset_ref="synthetic@9")
+    other = tmp_path / "other"
+    other.mkdir()
+    _save_dataset(conn, _export(other, training_rows.rows(seed=7)), version="2")
+    with pytest.raises(LocalTrainingRefused, match="content hash"):
+        _run(conn, tmp_path, _job(export), export, dataset_ref="synthetic@2")
+    assert not (tmp_path / "models").exists()
+
+
+def test_the_code_must_be_the_jobs_commit(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    with pytest.raises(LocalTrainingRefused, match="commit"):
+        _run(conn, tmp_path, _job(export), export, code_commit="d" * 40)
+
+
+def test_an_existing_version_is_refused_and_left_untouched(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    _run(conn, tmp_path, _job(export), export)
+    weights = tmp_path / "models" / "m04-lgbm" / "1" / "weights.json"
+    before = weights.read_bytes()
+    with pytest.raises(LocalTrainingRefused, match="already"):
+        _run(conn, tmp_path, _job(export), export)
+    assert weights.read_bytes() == before
+
+
+def test_a_refused_training_leaves_no_files_and_no_registration(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """The trainer's leak check refuses a feature that is the label: nothing is kept."""
+    leaky = [{**r, "features": {**r["features"], training_rows.FEATURES[1]: {
+        "UP": "1", "DOWN": "-1", "FLAT": "0"}[r["barrier_labels"]["H1x1"]["outcome"]]}}
+        for r in training_rows.rows()]  # fmt: skip
+    export = _export(tmp_path, leaky)
+    _save_dataset(conn, export)
+    with pytest.raises(LocalTrainingRefused, match=r"leak|predicts"):
+        _run(conn, tmp_path, _job(export), export)
+    assert not (tmp_path / "models" / "m04-lgbm" / "1").exists()
+    assert ArtifactRegistry(conn).get("model", "m04-lgbm", "1") is None
+
+
+@pytest.mark.parametrize(("model_id", "version"), [("../x", "1"), ("m", "../1"), ("a/b", "1"),
+                                                   ("m", "")])  # fmt: skip
+def test_disk_artifacts_refuse_ids_that_are_not_plain_names(
+    tmp_path: Path, model_id: str, version: str
+) -> None:
+    with pytest.raises(ValueError, match="not a plain"):
+        DiskModelArtifacts(tmp_path).files(model_id, version)
+
+
+def test_disk_artifacts_are_none_when_absent(tmp_path: Path) -> None:
+    assert DiskModelArtifacts(tmp_path).files("m04-lgbm", "1") is None
+
+
+def test_a_card_changed_on_disk_does_not_load(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    card = _run(conn, tmp_path, _job(export), export)
+    path = tmp_path / "models" / "m04-lgbm" / "1" / "card.json"
+    path.write_text(card.model_copy(update={"supported_modes": [Mode.SHADOW, Mode.DEMO]})
+                    .model_dump_json(), encoding="utf-8")  # fmt: skip
+    files = DiskModelArtifacts(tmp_path / "models").files("m04-lgbm", "1")
+    assert files is not None
+    registry = ArtifactRegistry(conn)
+    loader = ArtifactLoader(registry, allowed_packages=("app.prediction.adapters",))
+    with pytest.raises(Refused, match="registered"):
+        load_for_evaluation(loader, registry, card=files.card, weights=files.weights,
+                            module=files.module)  # fmt: skip
+
+
+def test_disk_artifacts_refuse_a_card_of_another_model_or_version(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """On a case-insensitive disk `M04-LGBM` is `m04-lgbm`'s folder: the card must name
+    exactly the model and version asked for."""
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    _run(conn, tmp_path, _job(export), export)
+    store = DiskModelArtifacts(tmp_path / "models")
+    (tmp_path / "models" / "m04-lgbm" / "2").mkdir()
+    for name in ("card.json", "weights.json"):
+        (tmp_path / "models" / "m04-lgbm" / "2" / name).write_bytes(
+            (tmp_path / "models" / "m04-lgbm" / "1" / name).read_bytes()
+        )
+    with pytest.raises(ValueError, match="names m04-lgbm@1"):
+        store.files("m04-lgbm", "2")
+
+
+def test_disk_artifacts_are_the_autonomy_port(tmp_path: Path) -> None:
+    port: ModelArtifacts = DiskModelArtifacts(tmp_path)  # mypy checks the protocol
+    assert port.files("m04-lgbm", "1") is None
+
+
+def test_the_card_records_the_jobs_config_and_seeds(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """Config provenance closes by construction: `Autonomy.refusals` reads config_hash."""
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    job = _job(export)
+    card = _run(conn, tmp_path, job, export)
+    assert card.training.config_hash == config_hash(job_config(job).as_json)
+    assert card.training.seeds == job.seeds
+
+
+def test_a_refused_candidate_removes_its_files(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(self: ModelLifecycle, card: Any, **kw: Any) -> None:
+        raise LifecycleRefused("refused for the test")
+
+    monkeypatch.setattr(ModelLifecycle, "propose_candidate", refuse)
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    with pytest.raises(LocalTrainingRefused, match="refused for the test"):
+        _run(conn, tmp_path, _job(export), export)
+    assert not (tmp_path / "models" / "m04-lgbm" / "1").exists()
+
+
+def test_no_evidence_is_refused_before_training(conn: sqlite3.Connection, tmp_path: Path) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    with pytest.raises(LocalTrainingRefused, match="evidence"):
+        _run(conn, tmp_path, _job(export), export, evidence_refs=[])

@@ -6,6 +6,14 @@
 
 ---
 
+## #159 slice 2: the registered model is trained locally (2026-12-06, AFK; tdd + verify ran; code-review + scrutinize + security + simplify lenses via an independent subagent; OpenCode reviews the head)
+
+**Shipped:** `app/learning/local_training`: `train_and_register` refuses unless the code is the job's commit, the export's bytes are the job's `dataset_hash` and the dataset ref is registered with that hash; refuses an existing version; trains `job_config(job)` on the job's fold; writes `card.json` + `weights.json` and proposes a SHADOW candidate, removing the files on any failure. `DiskModelArtifacts` (plain-name ids, the card must name the model and version asked for) is the `ModelArtifacts` port. Timing evidence committed (`docs/research/m04-local-training/`).
+
+**Not TDD:** the empty-booster test (`test_colab_import`) never went red: lightgbm 4.7 already raises `LightGBMError`, which slice 1 maps to `ImportRefused`. It is a pin, not a fix.
+
+**Not shipped:** the CLI (real `code_commit`, derived `dataset_ref`) and runtime wiring; until then nothing real is registered.
+
 ## #159 slice 1: trusted card for a Colab return, recomputed locally (2026-12-06, AFK; tdd + verify ran; code-review + scrutinize + security lens ran via an independent subagent on the first two revisions; OpenCode reviewed each of five heads; local `/simplify` not run; security-review ran on the merged module via an independent subagent, 2026-12-06: no finding at confidence ≥ 8)
 
 **Shipped:** #241 (`aeeffdf`): `app/learning/colab_import.trusted_card` refuses weights that are not the job's config, seeds, fold and commit; checks each booster's hash, shape, parameter record and tree size before it scores; refits the temperature (inside the trainer's range, compared by log loss) and recomputes cutoff, ranges and metrics on the job's fold; fails closed on non-finite values. `JobSpec.fold` pinned and bound into the manifest.

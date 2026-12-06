@@ -1,0 +1,136 @@
+"""Train a model locally from a pinned job and register it (#159 slice 2; PRD #120).
+
+The registered model is never the VM's: boosting one fold's five seeds at real size takes
+about a minute here, worst case (`docs/research/m04-local-training/`, #159), so the
+trusted artifact is built by trusted code from trusted inputs and a Colab return is only
+a diagnostic (`colab_import.trusted_card`). `train_and_register`:
+1. refuses unless `code_commit` is the job's commit, the export's bytes are the job's
+   `dataset_hash`, and `dataset_ref` names a registered dataset with that same content
+   hash. `code_commit` is the caller's attestation, not checked against the running code:
+   a caller registering a real model must read it from a clean checkout (not built yet);
+2. refuses a version already registered or already on disk;
+3. trains `job_config(job)` on the job's fold (`trainer.train`), builds the card (SHADOW
+   only), writes `card.json` and `weights.json` under `<artifacts>/<model_id>/<version>/`,
+   and proposes it as a candidate (`ModelLifecycle.propose_candidate`, which registers
+   the card's manifest). A refusal or exception removes the files, so nothing is
+   half-registered; a killed process can leave unregistered files, which never load (they
+   are not the registered card) and block that version until removed by hand.
+
+The card is SHADOW only, as every new candidate: a version for DEMO is a later decision
+(ADR 0001), registered as its own version. Keep `artifacts` apart from `ColabRunner`'s
+copy directory, whose cleanup removes a version's whole folder.
+
+`DiskModelArtifacts` is the `ModelArtifacts` port onto that directory. It reads only plain
+names (the job's id pattern) and returns the card, the weights bytes and the reviewed
+adapter module; the hashes are checked by `load_model` / `load_for_evaluation`, not here.
+"""
+
+import json
+import re
+import shutil
+from pathlib import Path
+
+from app.core.contracts import sha256_ref
+from app.core.enums import Mode
+from app.learning.autonomy import ModelFiles
+from app.learning.colab_import import ImportRefused, job_config
+from app.learning.colab_job import _ID, JobSpec
+from app.learning.colab_vm import CARD, WEIGHTS
+from app.learning.lifecycle import LifecycleRefused, ModelLifecycle
+from app.learning.trainer import ADAPTER_MODULE, train
+from app.prediction.card import ModelCard
+from app.storage.registry import UnknownSubject, split_ref
+
+__all__ = ["CARD", "WEIGHTS", "DiskModelArtifacts", "LocalTrainingRefused", "train_and_register"]
+
+_NAME = re.compile(_ID)
+
+
+class LocalTrainingRefused(ValueError):
+    """The job, its export or its dataset do not agree, or training refused."""
+
+
+def _plain(name: str) -> str:
+    if not _NAME.fullmatch(name):
+        raise ValueError(f"{name!r} is not a plain model id or version")
+    return name
+
+
+class DiskModelArtifacts:
+    """Registered models' card and weights on disk: `<root>/<model_id>/<version>/`."""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+
+    def directory(self, model_id: str, version: str) -> Path:
+        return self._root / _plain(model_id) / _plain(version)
+
+    def files(self, model_id: str, version: str) -> ModelFiles | None:
+        folder = self.directory(model_id, version)
+        card_path, weights_path = folder / CARD, folder / WEIGHTS
+        if not (card_path.is_file() and weights_path.is_file()):
+            return None
+        card = ModelCard.model_validate_json(card_path.read_bytes())
+        if (card.model_id, card.model_version) != (model_id, version):  # case-folding disks
+            raise ValueError(f"the card at {model_id}@{version} names {card.ref}")
+        return ModelFiles(card=card, weights=weights_path.read_bytes(), module=ADAPTER_MODULE)
+
+
+def _check_inputs(job: JobSpec, data: bytes, lifecycle: ModelLifecycle, *, dataset_ref: str,
+                  code_commit: str) -> None:  # fmt: skip
+    if code_commit != job.code_sha:
+        raise LocalTrainingRefused(f"the code is commit {code_commit}, the job's is"
+                                   f" {job.code_sha}")  # fmt: skip
+    if sha256_ref(data) != job.dataset_hash:
+        raise LocalTrainingRefused("the export's bytes are not the job's dataset_hash")
+    try:
+        dataset = lifecycle.datasets.get(*split_ref(dataset_ref))
+    except UnknownSubject:
+        dataset = None
+    if dataset is None:
+        raise LocalTrainingRefused(f"dataset {dataset_ref!r} is not registered")
+    if dataset.content_hash != job.dataset_hash:
+        raise LocalTrainingRefused(f"dataset {dataset_ref}'s content hash is not the job's"
+                                   " dataset_hash")  # fmt: skip
+
+
+def train_and_register(
+    job: JobSpec,
+    export: Path,
+    *,
+    dataset_ref: str,
+    code_commit: str,
+    lifecycle: ModelLifecycle,
+    artifacts: Path,
+    evidence_refs: list[str],
+) -> ModelCard:
+    """Train the job's model here and register it as a SHADOW candidate; returns its card."""
+    if not evidence_refs:  # the card refuses it, but only after training
+        raise LocalTrainingRefused("a candidate needs evidence refs")
+    data = export.read_bytes()
+    _check_inputs(job, data, lifecycle, dataset_ref=dataset_ref, code_commit=code_commit)
+    store = DiskModelArtifacts(artifacts)
+    target = store.directory(job.model_id, job.model_version)
+    if target.exists() or lifecycle.registry.get("model", job.model_id, job.model_version):
+        raise LocalTrainingRefused(f"model {job.model_id}@{job.model_version} already exists")
+    try:
+        config = job_config(job)
+        rows = [json.loads(line) for line in data.decode("utf-8").splitlines() if line]
+        model = train(rows, config, fold=job.fold, dataset_ref=dataset_ref,
+                      code_commit=code_commit)  # fmt: skip
+    except (ImportRefused, ValueError) as exc:  # LeakSuspected, TrainingRefused, bad rows
+        raise LocalTrainingRefused(f"training refused: {exc}") from None
+    card = model.card(model_id=job.model_id, model_version=job.model_version,
+                      evidence_refs=evidence_refs).model_copy(
+        update={"supported_modes": [Mode.SHADOW]})  # fmt: skip
+    target.mkdir(parents=True)
+    try:
+        (target / WEIGHTS).write_bytes(model.weights)
+        (target / CARD).write_text(card.model_dump_json(), encoding="utf-8")
+        lifecycle.propose_candidate(card, dataset_refs=[dataset_ref])
+    except BaseException as exc:
+        shutil.rmtree(target, ignore_errors=True)
+        if isinstance(exc, LifecycleRefused):
+            raise LocalTrainingRefused(f"the candidate is refused: {exc}") from None
+        raise
+    return card
