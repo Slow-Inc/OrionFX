@@ -442,3 +442,31 @@ def test_the_jobs_fold_reaches_the_trainer(conn: sqlite3.Connection, tmp_path: P
     _save_dataset(conn, export)
     with pytest.raises(LocalTrainingRefused, match="training refused"):
         _run(conn, tmp_path, _job(export, fold=1), export)
+
+
+@pytest.mark.parametrize("name", ["CON", "nul", "Com1", "lpt9"])
+def test_windows_device_names_are_not_plain(tmp_path: Path, name: str) -> None:
+    for ids in ((name, "1"), ("m", name)):
+        with pytest.raises(ValueError, match="not a plain"):
+            DiskModelArtifacts(tmp_path).directory(*ids)
+
+
+def test_a_folder_that_cannot_be_made_is_a_refusal_and_not_removed(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A concurrent run made it after the existence check: it is that run's, left alone."""
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    target = tmp_path / "models" / "_registered" / "m04-lgbm" / "1"
+    real_mkdir = Path.mkdir
+
+    def racing(self: Path, *a: Any, **kw: Any) -> None:
+        if self == target:
+            real_mkdir(self, parents=True)
+            (self / "card.json").write_text("other run", encoding="utf-8")
+        real_mkdir(self, *a, **kw)
+
+    monkeypatch.setattr(Path, "mkdir", racing)
+    with pytest.raises(LocalTrainingRefused, match="cannot create"):
+        _run(conn, tmp_path, _job(export), export)
+    assert (target / "card.json").read_text(encoding="utf-8") == "other run"

@@ -51,6 +51,8 @@ from app.storage.registry import UnknownSubject, split_ref
 __all__ = ["CARD", "WEIGHTS", "DiskModelArtifacts", "LocalTrainingRefused", "train_and_register"]
 
 _NAME = re.compile(_ID)
+_DEVICES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"{d}{i}" for d in ("COM", "LPT")
+                                                    for i in range(10))})  # fmt: skip
 REGISTERED = "_registered"  # no job id starts with "_" (`_ID`), so no Colab copy lands here
 log = logging.getLogger(__name__)
 
@@ -60,7 +62,8 @@ class LocalTrainingRefused(ValueError):
 
 
 def _plain(name: str) -> str:
-    if not _NAME.fullmatch(name) or name.endswith("."):  # Windows drops a trailing dot
+    stem = name.split(".")[0].upper()
+    if not _NAME.fullmatch(name) or name.endswith(".") or stem in _DEVICES:  # Windows
         raise ValueError(f"{name!r} is not a plain model id or version")
     return name
 
@@ -145,7 +148,10 @@ def train_and_register(
     card = model.card(model_id=job.model_id, model_version=job.model_version,
                       evidence_refs=evidence_refs).model_copy(
         update={"supported_modes": [Mode.SHADOW]})  # fmt: skip
-    target.mkdir(parents=True)
+    try:  # not removed on failure: a concurrent run may have made it after the check
+        target.mkdir(parents=True)
+    except OSError as exc:
+        raise LocalTrainingRefused(f"cannot create {target}: {exc}") from None
     try:
         (target / WEIGHTS).write_bytes(model.weights)
         (target / CARD).write_text(card.model_dump_json(), encoding="utf-8")
