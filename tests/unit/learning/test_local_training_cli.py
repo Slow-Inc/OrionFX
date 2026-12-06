@@ -38,6 +38,8 @@ def _repo(tmp_path: Path) -> Path:
     (repo / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
     (repo / "uv.lock").write_text("", encoding="utf-8")
     (repo / "notes.md").write_text("", encoding="utf-8")
+    (repo / "migrations").mkdir()
+    (repo / "migrations" / "0001.sql").write_text("-- schema\n", encoding="utf-8")
     _git(repo, "init", "-q")
     _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
     _git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init")
@@ -59,7 +61,8 @@ def test_a_change_outside_the_code_paths_does_not_matter(tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize("path", ["backend/app/__init__.py", "backend/app/new.py",
-                                  "pyproject.toml", "uv.lock"])  # fmt: skip
+                                  "pyproject.toml", "uv.lock", "migrations/0001.sql",
+                                  "migrations/0002.sql"])  # fmt: skip
 def test_a_change_in_the_code_paths_is_refused(tmp_path: Path, path: str) -> None:
     repo = _repo(tmp_path)
     (repo / path).write_text("x = 1\n", encoding="utf-8")
@@ -124,8 +127,8 @@ def test_this_checkout_runs_its_own_tracked_app_modules() -> None:
     import app
 
     repo = Path(app.__file__).resolve().parents[2]
-    status = _git(repo, "status", "--porcelain", "--untracked-files=all", "--", "backend/app",
-                  "pyproject.toml", "uv.lock")  # fmt: skip
+    status = _git(repo, "status", "--porcelain", "--untracked-files=all", "--",
+                  *module.BOUND_PATHS)  # fmt: skip
     if status:
         pytest.skip("the checkout is not clean in the code paths")
     assert running_commit(repo) == _git(repo, "rev-parse", "HEAD")
@@ -284,3 +287,18 @@ def test_a_row_that_is_not_an_object_is_refused() -> None:
 def test_a_deeply_nested_row_is_refused() -> None:
     with pytest.raises(LocalTrainingRefused, match="row 1"):
         module.read_rows(b"[" * 100_000 + b"]" * 100_000 + b"\n")
+
+
+def test_the_cli_reports_a_training_refusal_and_keeps_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    commit = "c" * 40
+    monkeypatch.setattr(module, "running_commit", lambda repo, **kw: commit)
+    args = [a for a in _inputs(tmp_path, commit) if a not in ("--evidence",
+                                                               "dataset:synthetic@1")]  # fmt: skip
+    assert main(args) == 2
+    assert "REFUSED: a candidate needs evidence refs" in capsys.readouterr().err
+    conn = connect(tmp_path / "t.db")
+    assert ArtifactRegistry(conn).get("model", "m04-lgbm", "1") is None
+    conn.close()
+    assert not (tmp_path / "models").exists()

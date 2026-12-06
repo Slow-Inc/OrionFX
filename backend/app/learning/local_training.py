@@ -73,6 +73,7 @@ _NAME = re.compile(_ID)
 _DEVICES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"{d}{i}" for d in ("COM", "LPT")
                                                     for i in range(10))})  # fmt: skip
 REGISTERED = "_registered"  # no job id starts with "_" (`_ID`), so no Colab copy lands here
+BOUND_PATHS = (*CODE_PATHS, "migrations")  # the CLI also runs `migrate` from this checkout
 log = logging.getLogger(__name__)
 
 
@@ -165,7 +166,8 @@ def running_commit(repo: Path, *, files: list[Path] | None = None) -> str:
     """The commit this process runs: `repo`'s HEAD, refused unless
     - `repo` is the checkout's top level (git reads pathspecs relative to `-C`, so a
       subdirectory would check nothing);
-    - the checkout is clean in the code paths (`colab_job.CODE_PATHS`, untracked included);
+    - the checkout is clean in `BOUND_PATHS` (`colab_job.CODE_PATHS` and the `migrations`
+      `main` applies; untracked included);
     - every imported `app` module (`files`, default `app_module_files()`) is a file of
       HEAD's tree in this checkout (not another checkout, not an ignored `.pyd` or `build/`
       copy), and every tracked file of the code paths hashes to HEAD's blob (`git status`
@@ -189,13 +191,13 @@ def running_commit(repo: Path, *, files: list[Path] | None = None) -> str:
     top = Path(run("rev-parse", "--show-toplevel").strip()).resolve()
     if top != root:
         raise LocalTrainingRefused(f"{repo} is not the checkout's top level {top}")
-    status = run("status", "--porcelain", "--untracked-files=all", "--", *CODE_PATHS)
+    status = run("status", "--porcelain", "--untracked-files=all", "--", *BOUND_PATHS)
     if status.strip():
-        raise LocalTrainingRefused(f"the checkout is not clean in {', '.join(CODE_PATHS)}:"
+        raise LocalTrainingRefused(f"the checkout is not clean in {', '.join(BOUND_PATHS)}:"
                                    f" {status.strip()[:300]}")  # fmt: skip
     head = run("rev-parse", "HEAD").strip()
     blobs = {}  # HEAD's blob per path: `git status` hides assume-unchanged/skip-worktree
-    for entry in run("ls-tree", "-r", "-z", head, "--", *CODE_PATHS).split("\0"):
+    for entry in run("ls-tree", "-r", "-z", head, "--", *BOUND_PATHS).split("\0"):
         if entry:
             meta, path_text = entry.split("\t", 1)
             blobs[path_text] = meta.split()[2]
