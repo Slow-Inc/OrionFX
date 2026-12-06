@@ -1,7 +1,7 @@
 """A model is trained locally from a pinned job and registered through the adapter path
 (#159 slice 2). No VM bytes are registered: the export's bytes must be the job's dataset
-and the registered dataset's, the code must be the job's commit, the card is SHADOW only,
-and the files on disk load only through the hash-checked adapter."""
+and the registered dataset's, the code must be the job's commit, the card supports SHADOW
+and DEMO (never LIVE), and the files on disk load only through the hash-checked adapter."""
 
 import json
 import shutil
@@ -21,6 +21,8 @@ from app.learning.autonomy import ModelArtifacts
 from app.learning.colab_import import job_config
 from app.learning.colab_job import JobSpec
 from app.learning.lifecycle import (
+    OWNER_ACTOR,
+    SYSTEM_ACTOR,
     DatasetManifest,
     DatasetStore,
     LifecycleRefused,
@@ -94,13 +96,13 @@ def _run(conn: sqlite3.Connection, tmp_path: Path, job: JobSpec, export: Path,
                               artifacts=tmp_path / "models", **args)  # fmt: skip
 
 
-def test_a_local_model_is_registered_as_a_shadow_candidate_and_loads_by_adapter(
+def test_a_local_model_is_registered_as_a_candidate_and_loads_by_adapter(
     conn: sqlite3.Connection, tmp_path: Path
 ) -> None:
     export = _export(tmp_path)
     _save_dataset(conn, export)
     card = _run(conn, tmp_path, _job(export), export)
-    assert card.supported_modes == [Mode.SHADOW] and card.calibrated
+    assert card.supported_modes == [Mode.SHADOW, Mode.DEMO] and card.calibrated  # never LIVE
     assert card.artifact_hash == adapter_hash() and card.training.code_commit == COMMIT
     assert card.training.dataset_ref == D_REF and card.training.fold == 0
     registry = ArtifactRegistry(conn)
@@ -202,7 +204,7 @@ def test_a_card_changed_on_disk_does_not_load(conn: sqlite3.Connection, tmp_path
     _save_dataset(conn, export)
     card = _run(conn, tmp_path, _job(export), export)
     path = tmp_path / "models" / "_registered" / "m04-lgbm" / "1" / "card.json"
-    path.write_text(card.model_copy(update={"supported_modes": [Mode.SHADOW, Mode.DEMO]})
+    path.write_text(card.model_copy(update={"supported_modes": [Mode.SHADOW, Mode.DEMO, Mode.LIVE]})
                     .model_dump_json(), encoding="utf-8")  # fmt: skip
     files = DiskModelArtifacts(tmp_path / "models").files("m04-lgbm", "1")
     assert files is not None
@@ -488,3 +490,22 @@ def test_an_interrupt_after_registration_keeps_the_registered_files(
         _run(conn, tmp_path, _job(export), export)
     assert ArtifactRegistry(conn).get("model", "m04-lgbm", "1") is not None
     assert DiskModelArtifacts(tmp_path / "models").files("m04-lgbm", "1") is not None
+
+
+def test_the_lifecycle_can_promote_it_to_shadow_and_demo_as_autonomy_does(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    """As `Autonomy` does (autonomy.py, one call with all of `policy.modes`): a SHADOW-only
+    card would make every promotion under a DEMO policy refuse."""
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    _run(conn, tmp_path, _job(export), export)
+    life = ModelLifecycle(conn, ArtifactRegistry(conn), DatasetStore(conn))
+    approved = life.promote("m04-lgbm", "1", modes=[Mode.SHADOW, Mode.DEMO],
+                            evidence_refs=["e:1"], policy_ref="policy:p@1",
+                            approved_by=SYSTEM_ACTOR, approval_ref="autonomy:p@1")  # fmt: skip
+    assert approved.allowed_modes == [Mode.SHADOW, Mode.DEMO]  # not narrowed to SHADOW
+    with pytest.raises(LifecycleRefused, match="does not support"):
+        life.promote("m04-lgbm", "1", modes=[Mode.LIVE], evidence_refs=["e:1"],
+                     policy_ref="policy:p@1", approved_by=OWNER_ACTOR,
+                     approval_ref="owner:1")  # fmt: skip

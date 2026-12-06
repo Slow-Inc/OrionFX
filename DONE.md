@@ -6,9 +6,13 @@
 
 ---
 
-## #159 slice 2: the registered model is trained locally (2026-12-06, AFK; tdd + verify ran; code-review + scrutinize + security + simplify lenses via an independent subagent; OpenCode reviews the head)
+## #159: candidate modes corrected (2026-12-06, AFK; tdd + verify ran; OpenCode reviews the head)
 
-**Shipped:** `app/learning/local_training`: `train_and_register` refuses unless the code is the job's commit, the export's bytes are the job's `dataset_hash` and the dataset ref is registered with that hash; refuses an existing version; trains `job_config(job)` on the job's fold; writes `card.json` + `weights.json` and proposes a SHADOW candidate, removing the files on any failure. `DiskModelArtifacts` (plain-name ids, the card must name the model and version asked for) is the `ModelArtifacts` port. Timing evidence committed (`docs/research/m04-local-training/`).
+**Shipped:** `train_and_register` no longer forces SHADOW only: the card keeps the trainer's SHADOW and DEMO. `Autonomy` promotes to all of a certified policy's modes in one call and `ModelLifecycle.promote` refuses a mode the card lacks, so #243's SHADOW-only card could never be promoted under a DEMO policy (ADR 0001's path). The only `promote` caller in `backend/app` is `Autonomy`; LIVE stays owner-only (test). Nothing real had been registered, so no card was burned.
+
+## #159 slice 2: the registered model is trained locally (#243, 2026-12-06, AFK; tdd + verify ran; code-review + scrutinize + security + simplify lenses via an independent subagent on the first revision only; OpenCode reviewed nine heads; security-review of the merged module via a subagent: no finding at confidence ≥ 8)
+
+**Shipped:** `app/learning/local_training`: `train_and_register` refuses unless the code is the job's commit, the export's bytes are the job's `dataset_hash` and the dataset ref is registered with that hash; refuses an existing version; trains `job_config(job)` on the job's fold; writes `card.json` + `weights.json` and proposes a candidate (SHADOW only in #243, corrected above), removing the files on a failure before registration. `DiskModelArtifacts` (plain-name ids, the card must name the model and version asked for) is the `ModelArtifacts` port. Timing evidence committed (`docs/research/m04-local-training/`).
 
 **Not TDD:** the empty-booster test (`test_colab_import`) never went red: lightgbm 4.7 already raises `LightGBMError`, which slice 1 maps to `ImportRefused`. It is a pin, not a fix.
 
