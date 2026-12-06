@@ -12,10 +12,11 @@ a diagnostic (`colab_import.trusted_card`). `train_and_register`:
 3. trains `job_config(job)` on the job's fold (`trainer.train`), builds the card (SHADOW
    only), writes `card.json` and `weights.json` under
    `<artifacts>/_registered/<model_id>/<version>/`, and proposes it as a candidate
-   (`ModelLifecycle.propose_candidate`, which registers the card's manifest). A refusal or
-   exception removes the files, so nothing is half-registered; a killed process can leave
-   unregistered files, which never load (`load_model` and `load_for_evaluation` refuse a
-   card with no registered manifest) and block that
+   (`ModelLifecycle.propose_candidate`, which registers the card's manifest). A failure
+   before the version is registered removes the files, so nothing is half-registered (an
+   interrupt after the commit keeps them; a folder that cannot be made is left to its
+   maker); a killed process can leave unregistered files, which never load (`load_model`
+   and `load_for_evaluation` refuse a card with no registered manifest) and block that
    version until removed by hand.
 
 The card is SHADOW only, as every new candidate: a version for DEMO is a later decision
@@ -157,7 +158,8 @@ def train_and_register(
         (target / CARD).write_text(card.model_dump_json(), encoding="utf-8")
         lifecycle.propose_candidate(card, dataset_refs=[dataset_ref])
     except BaseException as exc:
-        shutil.rmtree(target, ignore_errors=True)
+        if lifecycle.registry.get("model", job.model_id, job.model_version) is None:
+            shutil.rmtree(target, ignore_errors=True)  # kept once registered (an interrupt)
         if isinstance(exc, LifecycleRefused):
             raise LocalTrainingRefused(f"the candidate is refused: {exc}") from None
         raise

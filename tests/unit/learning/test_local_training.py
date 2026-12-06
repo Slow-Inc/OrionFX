@@ -470,3 +470,21 @@ def test_a_folder_that_cannot_be_made_is_a_refusal_and_not_removed(
     with pytest.raises(LocalTrainingRefused, match="cannot create"):
         _run(conn, tmp_path, _job(export), export)
     assert (target / "card.json").read_text(encoding="utf-8") == "other run"
+
+
+def test_an_interrupt_after_registration_keeps_the_registered_files(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = ModelLifecycle.propose_candidate
+
+    def then_exit(self: ModelLifecycle, card: Any, **kw: Any) -> Any:
+        real(self, card, **kw)
+        raise SystemExit("interrupted after the commit")
+
+    monkeypatch.setattr(ModelLifecycle, "propose_candidate", then_exit)
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    with pytest.raises(SystemExit):
+        _run(conn, tmp_path, _job(export), export)
+    assert ArtifactRegistry(conn).get("model", "m04-lgbm", "1") is not None
+    assert DiskModelArtifacts(tmp_path / "models").files("m04-lgbm", "1") is not None
