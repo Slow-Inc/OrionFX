@@ -102,13 +102,33 @@ def test_an_ignored_file_that_runs_is_refused(tmp_path: Path) -> None:
         running_commit(repo, files=[repo / "backend" / "app" / "__init__.py", shadow])
 
 
-def test_the_running_app_modules_are_tracked_files_of_this_checkout() -> None:
-    """The real default: every imported `app` module, from this repository."""
+def test_the_default_checks_the_imported_app_modules(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _repo(tmp_path)
+    seen: list[bool] = []
+
+    def imported() -> list[Path]:
+        seen.append(True)
+        return [tmp_path / "elsewhere.py"]
+
+    monkeypatch.setattr(module, "app_module_files", imported)
+    with pytest.raises(LocalTrainingRefused, match="not a tracked file"):
+        running_commit(repo)
+    assert seen
+
+
+def test_this_checkout_runs_its_own_tracked_app_modules() -> None:
+    """The real default on the real checkout: skipped where the checkout is not clean."""
     import app
 
     repo = Path(app.__file__).resolve().parents[2]
-    files = module.app_module_files()
-    assert files and all(f.resolve().is_relative_to(repo) for f in files)
+    status = _git(repo, "status", "--porcelain", "--untracked-files=all", "--", "backend/app",
+                  "pyproject.toml", "uv.lock")  # fmt: skip
+    if status:
+        pytest.skip("the checkout is not clean in the code paths")
+    assert running_commit(repo) == _git(repo, "rev-parse", "HEAD")
+    assert len(module.app_module_files()) > 10
 
 
 def _inputs(tmp_path: Path, commit: str, **change: Any) -> list[str]:
@@ -154,12 +174,18 @@ def test_the_cli_registers_a_candidate_from_the_running_commit(
     conn.close()
 
 
-def test_the_cli_refuses_a_job_of_another_commit(
+def test_the_cli_refuses_a_job_of_another_commit_before_the_db(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(module, "running_commit", lambda repo, **kw: "d" * 40)
-    assert main(_inputs(tmp_path, "c" * 40)) == 2
-    assert "REFUSED" in capsys.readouterr().err
+    args = _inputs(tmp_path, "c" * 40)
+    fresh = tmp_path / "fresh.db"
+    args[args.index("--db") + 1] = str(fresh)
+    assert main(args) == 2
+    assert "commit" in capsys.readouterr().err
+    assert not fresh.exists()
+    args[args.index("--db") + 1] = str(tmp_path / "t.db")
+    assert main(args) == 2
     conn = connect(tmp_path / "t.db")
     assert ArtifactRegistry(conn).get("model", "m04-lgbm", "1") is None
     conn.close()

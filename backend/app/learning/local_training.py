@@ -7,8 +7,8 @@ a diagnostic (`colab_import.trusted_card`). `train_and_register`:
 1. refuses no evidence refs, then a version already registered or already on disk;
 2. refuses unless `code_commit` is the job's commit, the export's bytes are the job's
    `dataset_hash`, and `dataset_ref` names a registered dataset with that same content
-   hash. `code_commit` is the caller's attestation, not checked against the running code:
-   a caller registering a real model must read it from a clean checkout (not built yet);
+   hash. `code_commit` is what the caller says ran; the CLI (`main`) reads it from the
+   running checkout with `running_commit` (residuals in its docstring);
 3. trains `job_config(job)` on the job's fold (`trainer.train`), builds the card (its
    supported modes are the trainer's: SHADOW and DEMO), writes `card.json` and `weights.json` under
    `<artifacts>/_registered/<model_id>/<version>/`, and proposes it as a candidate
@@ -260,8 +260,11 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"REFUSED: {args.job} is not a valid job spec: {exc}", file=sys.stderr)
         return 2
-    try:
-        commit = running_commit(args.repo)  # before the DB is created or migrated
+    try:  # before the DB is created or migrated
+        commit = running_commit(args.repo)
+        if commit != job.code_sha:
+            raise LocalTrainingRefused(f"the code is commit {commit}, the job's is"
+                                       f" {job.code_sha}")  # fmt: skip
     except LocalTrainingRefused as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 2
