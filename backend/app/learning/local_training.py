@@ -163,8 +163,10 @@ def running_commit(repo: Path, *, files: list[Path] | None = None) -> str:
     - `repo` is the checkout's top level (git reads pathspecs relative to `-C`, so a
       subdirectory would check nothing);
     - the checkout is clean in the code paths (`colab_job.CODE_PATHS`, untracked included);
-    - every imported `app` module (`files`, default `app_module_files()`) is a file git
-      tracks in this checkout: not another checkout, not an ignored `.pyd` or `build/` copy.
+    - every imported `app` module (`files`, default `app_module_files()`) is a file of
+      HEAD's tree in this checkout (not another checkout, not an ignored `.pyd` or `build/`
+      copy) whose bytes hash to HEAD's blob (`git status` hides a file marked
+      assume-unchanged or skip-worktree).
     Residuals, not seen: edits, a checkout or a stash after the import; a stale `.pyc`
     whose header matches its source; third-party code shadowed through cwd or PYTHONPATH
     (the card records the lightgbm and numpy versions it ran)."""
@@ -186,13 +188,25 @@ def running_commit(repo: Path, *, files: list[Path] | None = None) -> str:
     if status.strip():
         raise LocalTrainingRefused(f"the checkout is not clean in {', '.join(CODE_PATHS)}:"
                                    f" {status.strip()[:300]}")  # fmt: skip
-    tracked = set(run("ls-files", "-z", "--", *CODE_PATHS).split("\0")) - {""}
+    head = run("rev-parse", "HEAD").strip()
+    blobs = {}  # HEAD's blob per path: `git status` hides assume-unchanged/skip-worktree
+    for entry in run("ls-tree", "-r", "-z", head, "--", *CODE_PATHS).split("\0"):
+        if entry:
+            meta, path_text = entry.split("\t", 1)
+            blobs[path_text] = meta.split()[2]
+    rels = []
     for f in app_module_files() if files is None else files:
         path = f.resolve()
         rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else None
-        if rel not in tracked:
+        if rel is None or rel not in blobs:
             raise LocalTrainingRefused(f"the running module {f} is not a tracked file of {root}")
-    return run("rev-parse", "HEAD").strip()
+        rels.append(rel)
+    if rels:
+        hashed = run("hash-object", "--", *rels).split()
+        for rel, blob in zip(rels, hashed, strict=True):
+            if blobs[rel] != blob:
+                raise LocalTrainingRefused(f"the running module {rel} is not HEAD's")
+    return head
 
 
 def train_and_register(

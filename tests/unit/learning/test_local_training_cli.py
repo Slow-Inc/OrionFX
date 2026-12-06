@@ -225,3 +225,16 @@ def test_a_row_with_a_unicode_line_separator_is_read_whole() -> None:
 def test_a_row_that_is_not_json_is_refused() -> None:
     with pytest.raises(LocalTrainingRefused, match="row 2"):
         module.read_rows(b'{"a": 1}\n{not json\n')
+
+
+@pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
+def test_a_module_hidden_from_git_status_is_compared_by_content(tmp_path: Path, flag: str) -> None:
+    """`git status` does not report a file marked assume-unchanged or skip-worktree: each
+    running module's bytes are hashed and compared with HEAD's blob."""
+    repo = _repo(tmp_path)
+    init = repo / "backend" / "app" / "__init__.py"
+    _git(repo, "update-index", flag, "backend/app/__init__.py")
+    init.write_text("changed = True\n", encoding="utf-8")
+    assert _git(repo, "status", "--porcelain") == ""
+    with pytest.raises(LocalTrainingRefused, match="not HEAD's"):
+        running_commit(repo, files=[init])
