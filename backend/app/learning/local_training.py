@@ -4,28 +4,31 @@ The registered model is never the VM's: boosting one fold's five seeds at real s
 one to two minutes here, worst case (`docs/research/m04-local-training/`, #159), so the
 trusted artifact is built by trusted code from trusted inputs and a Colab return is only
 a diagnostic (`colab_import.trusted_card`). `train_and_register`:
-1. refuses unless `code_commit` is the job's commit, the export's bytes are the job's
+1. refuses no evidence refs, then a version already registered or already on disk;
+2. refuses unless `code_commit` is the job's commit, the export's bytes are the job's
    `dataset_hash`, and `dataset_ref` names a registered dataset with that same content
    hash. `code_commit` is the caller's attestation, not checked against the running code:
    a caller registering a real model must read it from a clean checkout (not built yet);
-2. refuses a version already registered or already on disk;
 3. trains `job_config(job)` on the job's fold (`trainer.train`), builds the card (SHADOW
-   only), writes `card.json` and `weights.json` under `<artifacts>/<model_id>/<version>/`,
-   and proposes it as a candidate (`ModelLifecycle.propose_candidate`, which registers
-   the card's manifest). A refusal or exception removes the files, so nothing is
-   half-registered; a killed process can leave unregistered files, which never load (they
-   are not the registered card) and block that version until removed by hand.
+   only), writes `card.json` and `weights.json` under
+   `<artifacts>/registered/<model_id>/<version>/`, and proposes it as a candidate
+   (`ModelLifecycle.propose_candidate`, which registers the card's manifest). A refusal or
+   exception removes the files, so nothing is half-registered; a killed process can leave
+   unregistered files, which never load (they are not the registered card) and block that
+   version until removed by hand.
 
 The card is SHADOW only, as every new candidate: a version for DEMO is a later decision
-(ADR 0001), registered as its own version. Keep `artifacts` apart from `ColabRunner`'s
-copy directory, whose cleanup removes a version's whole folder.
+(ADR 0001), registered as its own version.
 
 `DiskModelArtifacts` is the `ModelArtifacts` port onto that directory. It reads only plain
-names (the job's id pattern) and returns the card, the weights bytes and the reviewed
-adapter module; the hashes are checked by `load_model` / `load_for_evaluation`, not here.
+names (the job's id pattern, no trailing dot) and returns the card, the weights bytes and
+the reviewed adapter module, or None when a file is missing, the card does not parse or it
+names another model or version (as the port's contract: the autonomy loop records a
+refusal and goes on); the hashes are checked by `load_model` / `load_for_evaluation`.
 """
 
 import json
+import logging
 import re
 import shutil
 from pathlib import Path
@@ -44,6 +47,8 @@ from app.storage.registry import UnknownSubject, split_ref
 __all__ = ["CARD", "WEIGHTS", "DiskModelArtifacts", "LocalTrainingRefused", "train_and_register"]
 
 _NAME = re.compile(_ID)
+REGISTERED = "registered"
+log = logging.getLogger(__name__)
 
 
 class LocalTrainingRefused(ValueError):
@@ -51,28 +56,34 @@ class LocalTrainingRefused(ValueError):
 
 
 def _plain(name: str) -> str:
-    if not _NAME.fullmatch(name):
+    if not _NAME.fullmatch(name) or name.endswith("."):  # Windows drops a trailing dot
         raise ValueError(f"{name!r} is not a plain model id or version")
     return name
 
 
 class DiskModelArtifacts:
-    """Registered models' card and weights on disk: `<root>/<model_id>/<version>/`."""
+    """Registered models' card and weights on disk: `<root>/registered/<model_id>/<version>/`,
+    apart from `ColabRunner`'s `<root>/<model_id>/<version>/` copies of a VM's files."""
 
     def __init__(self, root: Path) -> None:
         self._root = root
 
     def directory(self, model_id: str, version: str) -> Path:
-        return self._root / _plain(model_id) / _plain(version)
+        return self._root / REGISTERED / _plain(model_id) / _plain(version)
 
     def files(self, model_id: str, version: str) -> ModelFiles | None:
         folder = self.directory(model_id, version)
         card_path, weights_path = folder / CARD, folder / WEIGHTS
         if not (card_path.is_file() and weights_path.is_file()):
             return None
-        card = ModelCard.model_validate_json(card_path.read_bytes())
+        try:
+            card = ModelCard.model_validate_json(card_path.read_bytes())
+        except ValueError:  # pydantic's ValidationError: a corrupt card, never loaded
+            log.warning("M04: the card at %s@%s does not parse", model_id, version)
+            return None
         if (card.model_id, card.model_version) != (model_id, version):  # case-folding disks
-            raise ValueError(f"the card at {model_id}@{version} names {card.ref}")
+            log.warning("M04: the card at %s@%s names %s", model_id, version, card.ref)
+            return None
         return ModelFiles(card=card, weights=weights_path.read_bytes(), module=ADAPTER_MODULE)
 
 

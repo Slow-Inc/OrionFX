@@ -4,6 +4,7 @@ and the registered dataset's, the code must be the job's commit, the card is SHA
 and the files on disk load only through the hash-checked adapter."""
 
 import json
+import shutil
 import sqlite3
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -119,7 +120,7 @@ def test_weights_changed_on_disk_do_not_load(conn: sqlite3.Connection, tmp_path:
     export = _export(tmp_path)
     _save_dataset(conn, export)
     _run(conn, tmp_path, _job(export), export)
-    weights = tmp_path / "models" / "m04-lgbm" / "1" / "weights.json"
+    weights = tmp_path / "models" / "registered" / "m04-lgbm" / "1" / "weights.json"
     w = json.loads(weights.read_bytes())
     w["temperature"] = "1.0"
     weights.write_text(json.dumps(w), encoding="utf-8")
@@ -162,7 +163,7 @@ def test_an_existing_version_is_refused_and_left_untouched(
     export = _export(tmp_path)
     _save_dataset(conn, export)
     _run(conn, tmp_path, _job(export), export)
-    weights = tmp_path / "models" / "m04-lgbm" / "1" / "weights.json"
+    weights = tmp_path / "models" / "registered" / "m04-lgbm" / "1" / "weights.json"
     before = weights.read_bytes()
     with pytest.raises(LocalTrainingRefused, match="already"):
         _run(conn, tmp_path, _job(export), export)
@@ -180,12 +181,12 @@ def test_a_refused_training_leaves_no_files_and_no_registration(
     _save_dataset(conn, export)
     with pytest.raises(LocalTrainingRefused, match=r"leak|predicts"):
         _run(conn, tmp_path, _job(export), export)
-    assert not (tmp_path / "models" / "m04-lgbm" / "1").exists()
+    assert not (tmp_path / "models" / "registered" / "m04-lgbm" / "1").exists()
     assert ArtifactRegistry(conn).get("model", "m04-lgbm", "1") is None
 
 
-@pytest.mark.parametrize(("model_id", "version"), [("../x", "1"), ("m", "../1"), ("a/b", "1"),
-                                                   ("m", "")])  # fmt: skip
+@pytest.mark.parametrize(("model_id", "version"), [
+    ("../x", "1"), ("m", "../1"), ("a/b", "1"), ("m", ""), ("m.", "1"), ("m", "1.")])  # fmt: skip
 def test_disk_artifacts_refuse_ids_that_are_not_plain_names(
     tmp_path: Path, model_id: str, version: str
 ) -> None:
@@ -201,7 +202,7 @@ def test_a_card_changed_on_disk_does_not_load(conn: sqlite3.Connection, tmp_path
     export = _export(tmp_path)
     _save_dataset(conn, export)
     card = _run(conn, tmp_path, _job(export), export)
-    path = tmp_path / "models" / "m04-lgbm" / "1" / "card.json"
+    path = tmp_path / "models" / "registered" / "m04-lgbm" / "1" / "card.json"
     path.write_text(card.model_copy(update={"supported_modes": [Mode.SHADOW, Mode.DEMO]})
                     .model_dump_json(), encoding="utf-8")  # fmt: skip
     files = DiskModelArtifacts(tmp_path / "models").files("m04-lgbm", "1")
@@ -222,13 +223,12 @@ def test_disk_artifacts_refuse_a_card_of_another_model_or_version(
     _save_dataset(conn, export)
     _run(conn, tmp_path, _job(export), export)
     store = DiskModelArtifacts(tmp_path / "models")
-    (tmp_path / "models" / "m04-lgbm" / "2").mkdir()
+    (tmp_path / "models" / "registered" / "m04-lgbm" / "2").mkdir()
     for name in ("card.json", "weights.json"):
-        (tmp_path / "models" / "m04-lgbm" / "2" / name).write_bytes(
-            (tmp_path / "models" / "m04-lgbm" / "1" / name).read_bytes()
+        (tmp_path / "models" / "registered" / "m04-lgbm" / "2" / name).write_bytes(
+            (tmp_path / "models" / "registered" / "m04-lgbm" / "1" / name).read_bytes()
         )
-    with pytest.raises(ValueError, match="names m04-lgbm@1"):
-        store.files("m04-lgbm", "2")
+    assert store.files("m04-lgbm", "2") is None  # refused, and the autonomy loop goes on
 
 
 def test_disk_artifacts_are_the_autonomy_port(tmp_path: Path) -> None:
@@ -259,7 +259,7 @@ def test_a_refused_candidate_removes_its_files(
     _save_dataset(conn, export)
     with pytest.raises(LocalTrainingRefused, match="refused for the test"):
         _run(conn, tmp_path, _job(export), export)
-    assert not (tmp_path / "models" / "m04-lgbm" / "1").exists()
+    assert not (tmp_path / "models" / "registered" / "m04-lgbm" / "1").exists()
 
 
 def test_no_evidence_is_refused_before_training(conn: sqlite3.Connection, tmp_path: Path) -> None:
@@ -287,7 +287,7 @@ def test_leftover_unregistered_files_block_the_version_and_stay(
 ) -> None:
     export = _export(tmp_path)
     _save_dataset(conn, export)
-    left = tmp_path / "models" / "m04-lgbm" / "1"
+    left = tmp_path / "models" / "registered" / "m04-lgbm" / "1"
     left.mkdir(parents=True)
     (left / "card.json").write_text("left", encoding="utf-8")
     with pytest.raises(LocalTrainingRefused, match="already"):
@@ -304,7 +304,44 @@ def test_rows_that_are_not_objects_are_refused(conn: sqlite3.Connection, tmp_pat
 
 
 def test_disk_artifacts_are_none_with_only_one_file(tmp_path: Path) -> None:
-    folder = tmp_path / "m04-lgbm" / "1"
+    folder = tmp_path / "registered" / "m04-lgbm" / "1"
     folder.mkdir(parents=True)
     (folder / "card.json").write_text("{}", encoding="utf-8")
     assert DiskModelArtifacts(tmp_path).files("m04-lgbm", "1") is None
+
+
+def test_a_registered_version_with_no_folder_is_refused(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    _run(conn, tmp_path, _job(export), export)
+    shutil.rmtree(tmp_path / "models" / "registered" / "m04-lgbm" / "1")
+    with pytest.raises(LocalTrainingRefused, match="already"):
+        _run(conn, tmp_path, _job(export), export)
+
+
+def test_another_failure_on_proposal_removes_the_files_and_propagates(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(self: ModelLifecycle, card: Any, **kw: Any) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(ModelLifecycle, "propose_candidate", boom)
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    with pytest.raises(RuntimeError, match="boom"):
+        _run(conn, tmp_path, _job(export), export)
+    assert not (tmp_path / "models" / "registered" / "m04-lgbm" / "1").exists()
+
+
+def test_a_corrupt_card_is_none(tmp_path: Path) -> None:
+    folder = tmp_path / "registered" / "m04-lgbm" / "1"
+    folder.mkdir(parents=True)
+    (folder / "card.json").write_text("{", encoding="utf-8")
+    (folder / "weights.json").write_text("{}", encoding="utf-8")
+    assert DiskModelArtifacts(tmp_path).files("m04-lgbm", "1") is None
+
+
+def test_registered_models_live_apart_from_colab_copies(tmp_path: Path) -> None:
+    assert DiskModelArtifacts(tmp_path).directory("m", "1") == tmp_path / "registered" / "m" / "1"
