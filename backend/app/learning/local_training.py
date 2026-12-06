@@ -9,8 +9,8 @@ a diagnostic (`colab_import.trusted_card`). `train_and_register`:
    `dataset_hash`, and `dataset_ref` names a registered dataset with that same content
    hash. `code_commit` is the caller's attestation, not checked against the running code:
    a caller registering a real model must read it from a clean checkout (not built yet);
-3. trains `job_config(job)` on the job's fold (`trainer.train`), builds the card (SHADOW
-   only), writes `card.json` and `weights.json` under
+3. trains `job_config(job)` on the job's fold (`trainer.train`), builds the card (its
+   supported modes are the trainer's: SHADOW and DEMO), writes `card.json` and `weights.json` under
    `<artifacts>/_registered/<model_id>/<version>/`, and proposes it as a candidate
    (`ModelLifecycle.propose_candidate`, which registers the card's manifest). A failure
    before the version is registered removes the files, so nothing is half-registered (an
@@ -19,8 +19,12 @@ a diagnostic (`colab_import.trusted_card`). `train_and_register`:
    and `load_for_evaluation` refuse a card with no registered manifest) and block that
    version until removed by hand.
 
-The card is SHADOW only, as every new candidate: a version for DEMO is a later decision
-(ADR 0001), registered as its own version.
+The card's supported modes are a ceiling, not an approval: `Autonomy` promotes a
+candidate to all of a certified policy's modes in one call (SHADOW and DEMO at most, ADR
+0001), and `ModelLifecycle.promote` refuses any mode the registered card lacks, so a
+SHADOW-only card could never be promoted under a policy that names DEMO. LIVE is never
+among them, and only the owner approves it. (Corrected 2026-12-06: #243 forced SHADOW
+only, a rule kept from the untrusted VM's card.)
 
 `DiskModelArtifacts` is the `ModelArtifacts` port onto that directory. It reads only plain
 names (the job's id pattern, no trailing dot) and returns the card, the weights bytes and
@@ -39,7 +43,6 @@ from pathlib import Path
 import lightgbm as lgb
 
 from app.core.contracts import sha256_ref
-from app.core.enums import Mode
 from app.learning.autonomy import ModelFiles
 from app.learning.colab_import import ImportRefused, job_config
 from app.learning.colab_job import _ID, JobSpec
@@ -125,7 +128,7 @@ def train_and_register(
     artifacts: Path,
     evidence_refs: list[str],
 ) -> ModelCard:
-    """Train the job's model here and register it as a SHADOW candidate; returns its card."""
+    """Train the job's model here and register it as a candidate; returns its card."""
     if not evidence_refs:  # the card refuses it, but only after training
         raise LocalTrainingRefused("a candidate needs evidence refs")
     try:
@@ -147,8 +150,7 @@ def train_and_register(
     except (ImportRefused, ValueError, KeyError, TypeError, lgb.basic.LightGBMError) as exc:
         raise LocalTrainingRefused(f"training refused: {exc}") from None
     card = model.card(model_id=job.model_id, model_version=job.model_version,
-                      evidence_refs=evidence_refs).model_copy(
-        update={"supported_modes": [Mode.SHADOW]})  # fmt: skip
+                      evidence_refs=evidence_refs)  # fmt: skip
     try:  # not removed on failure: a concurrent run may have made it after the check
         target.mkdir(parents=True)
     except OSError as exc:
