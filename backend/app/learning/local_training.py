@@ -133,7 +133,7 @@ def _check_inputs(job: JobSpec, data: bytes, lifecycle: ModelLifecycle, *, datas
                                    " dataset_hash")  # fmt: skip
 
 
-def read_rows(data: bytes) -> list[Any]:
+def read_rows(data: bytes) -> list[dict[str, Any]]:
     """The export's rows, one JSON value per newline-terminated line. Not `str.splitlines`,
     which also breaks on U+2028, U+2029 and U+0085: `ensure_ascii=False` leaves those raw in
     a row's text."""
@@ -142,9 +142,12 @@ def read_rows(data: bytes) -> list[Any]:
         if not line.strip():
             continue
         try:
-            rows.append(json.loads(line))
-        except ValueError as exc:  # JSONDecodeError and UnicodeDecodeError
+            row = json.loads(line)
+        except (ValueError, RecursionError) as exc:  # JSONDecodeError, UnicodeDecodeError
             raise LocalTrainingRefused(f"the export's row {n} is not JSON: {exc}") from None
+        if not isinstance(row, dict):
+            raise LocalTrainingRefused(f"the export's row {n} is not a JSON object")
+        rows.append(row)
     return rows
 
 

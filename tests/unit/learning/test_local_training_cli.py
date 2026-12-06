@@ -271,3 +271,13 @@ def test_no_running_modules_is_refused(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     with pytest.raises(LocalTrainingRefused, match="no app module"):
         running_commit(repo, files=[])
+
+
+def test_a_row_that_is_not_an_object_is_refused() -> None:
+    with pytest.raises(LocalTrainingRefused, match="row 2 is not a JSON object"):
+        module.read_rows(b'{"a": 1}\n[1]\n')
+
+
+def test_a_deeply_nested_row_is_refused() -> None:
+    with pytest.raises(LocalTrainingRefused, match="row 1"):
+        module.read_rows(b"[" * 100_000 + b"]" * 100_000 + b"\n")
