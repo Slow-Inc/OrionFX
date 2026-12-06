@@ -22,9 +22,10 @@ The card is SHADOW only, as every new candidate: a version for DEMO is a later d
 
 `DiskModelArtifacts` is the `ModelArtifacts` port onto that directory. It reads only plain
 names (the job's id pattern, no trailing dot) and returns the card, the weights bytes and
-the reviewed adapter module, or None when a file is missing, the card does not parse or it
-names another model or version (as the port's contract: the autonomy loop records a
-refusal and goes on); the hashes are checked by `load_model` / `load_for_evaluation`.
+the reviewed adapter module, or None when the name is not plain, a file is missing or
+unreadable, the card does not parse or it names another model or version (as the port's
+contract: the autonomy loop records a refusal and goes on); the hashes are checked by
+`load_model` / `load_for_evaluation`.
 """
 
 import json
@@ -32,6 +33,8 @@ import logging
 import re
 import shutil
 from pathlib import Path
+
+import lightgbm as lgb
 
 from app.core.contracts import sha256_ref
 from app.core.enums import Mode
@@ -72,19 +75,21 @@ class DiskModelArtifacts:
         return self._root / REGISTERED / _plain(model_id) / _plain(version)
 
     def files(self, model_id: str, version: str) -> ModelFiles | None:
-        folder = self.directory(model_id, version)
-        card_path, weights_path = folder / CARD, folder / WEIGHTS
-        if not (card_path.is_file() and weights_path.is_file()):
-            return None
+        """None, logged, for anything but a readable card of exactly this model and version."""
         try:
+            folder = self.directory(model_id, version)
+            card_path, weights_path = folder / CARD, folder / WEIGHTS
+            if not (card_path.is_file() and weights_path.is_file()):
+                return None
             card = ModelCard.model_validate_json(card_path.read_bytes())
-        except ValueError:  # pydantic's ValidationError: a corrupt card, never loaded
-            log.warning("M04: the card at %s@%s does not parse", model_id, version)
+            weights = weights_path.read_bytes()
+        except (OSError, ValueError) as exc:  # not a plain name, unreadable, or corrupt
+            log.warning("M04: no model files for %s@%s: %s", model_id, version, exc)
             return None
         if (card.model_id, card.model_version) != (model_id, version):  # case-folding disks
             log.warning("M04: the card at %s@%s names %s", model_id, version, card.ref)
             return None
-        return ModelFiles(card=card, weights=weights_path.read_bytes(), module=ADAPTER_MODULE)
+        return ModelFiles(card=card, weights=weights, module=ADAPTER_MODULE)
 
 
 def _check_inputs(job: JobSpec, data: bytes, lifecycle: ModelLifecycle, *, dataset_ref: str,
@@ -118,7 +123,10 @@ def train_and_register(
     """Train the job's model here and register it as a SHADOW candidate; returns its card."""
     if not evidence_refs:  # the card refuses it, but only after training
         raise LocalTrainingRefused("a candidate needs evidence refs")
-    target = DiskModelArtifacts(artifacts).directory(job.model_id, job.model_version)
+    try:
+        target = DiskModelArtifacts(artifacts).directory(job.model_id, job.model_version)
+    except ValueError as exc:
+        raise LocalTrainingRefused(str(exc)) from None
     if target.exists() or lifecycle.registry.get("model", job.model_id, job.model_version):
         raise LocalTrainingRefused(f"model {job.model_id}@{job.model_version} already exists")
     data = export.read_bytes()
@@ -128,7 +136,7 @@ def train_and_register(
         rows = [json.loads(line) for line in data.decode("utf-8").splitlines() if line]
         model = train(rows, config, fold=job.fold, dataset_ref=dataset_ref,
                       code_commit=code_commit)  # fmt: skip
-    except (ImportRefused, ValueError, KeyError, TypeError) as exc:  # leaks, bad rows
+    except (ImportRefused, ValueError, KeyError, TypeError, lgb.basic.LightGBMError) as exc:
         raise LocalTrainingRefused(f"training refused: {exc}") from None
     card = model.card(model_id=job.model_id, model_version=job.model_version,
                       evidence_refs=evidence_refs).model_copy(

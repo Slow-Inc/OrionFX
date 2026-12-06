@@ -187,11 +187,10 @@ def test_a_refused_training_leaves_no_files_and_no_registration(
 
 @pytest.mark.parametrize(("model_id", "version"), [
     ("../x", "1"), ("m", "../1"), ("a/b", "1"), ("m", ""), ("m.", "1"), ("m", "1.")])  # fmt: skip
-def test_disk_artifacts_refuse_ids_that_are_not_plain_names(
+def test_disk_artifacts_have_nothing_for_ids_that_are_not_plain_names(
     tmp_path: Path, model_id: str, version: str
 ) -> None:
-    with pytest.raises(ValueError, match="not a plain"):
-        DiskModelArtifacts(tmp_path).files(model_id, version)
+    assert DiskModelArtifacts(tmp_path).files(model_id, version) is None
 
 
 def test_disk_artifacts_are_none_when_absent(tmp_path: Path) -> None:
@@ -345,3 +344,61 @@ def test_a_corrupt_card_is_none(tmp_path: Path) -> None:
 
 def test_registered_models_live_apart_from_colab_copies(tmp_path: Path) -> None:
     assert DiskModelArtifacts(tmp_path).directory("m", "1") == tmp_path / "registered" / "m" / "1"
+
+
+def test_a_version_that_is_not_a_plain_name_is_refused(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    with pytest.raises(LocalTrainingRefused, match="not a plain"):
+        _run(conn, tmp_path, _job(export, model_version="1."), export)
+
+
+def test_a_dataset_ref_without_a_version_is_refused(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    with pytest.raises(LocalTrainingRefused, match="not registered"):
+        _run(conn, tmp_path, _job(export), export, dataset_ref="no-at")
+
+
+def test_a_job_config_with_its_own_seeds_is_refused(
+    conn: sqlite3.Connection, tmp_path: Path
+) -> None:
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    job = _job(export, config={**TINY.as_json})
+    with pytest.raises(LocalTrainingRefused, match="training refused"):
+        _run(conn, tmp_path, job, export)
+
+
+def test_an_unreadable_card_is_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "registered" / "m04-lgbm" / "1"
+    folder.mkdir(parents=True)
+    for name in ("card.json", "weights.json"):
+        (folder / name).write_text("{}", encoding="utf-8")
+
+    def denied(self: Path) -> bytes:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(Path, "read_bytes", denied)
+    assert DiskModelArtifacts(tmp_path).files("m04-lgbm", "1") is None
+
+
+def test_a_lightgbm_error_in_training_is_a_refusal(
+    conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import lightgbm as lgb
+
+    import app.learning.local_training as module
+
+    def fail(*a: Any, **kw: Any) -> None:
+        raise lgb.basic.LightGBMError("degenerate fold")
+
+    monkeypatch.setattr(module, "train", fail)
+    export = _export(tmp_path)
+    _save_dataset(conn, export)
+    with pytest.raises(LocalTrainingRefused, match="degenerate fold"):
+        _run(conn, tmp_path, _job(export), export)
