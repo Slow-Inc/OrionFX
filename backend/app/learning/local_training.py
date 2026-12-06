@@ -34,25 +34,40 @@ contract: the autonomy loop records a refusal and goes on); the hashes are check
 `load_model` / `load_for_evaluation`.
 """
 
+import argparse
 import json
 import logging
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
+from typing import Any
 
 import lightgbm as lgb
 
 from app.core.contracts import sha256_ref
 from app.learning.autonomy import ModelFiles
 from app.learning.colab_import import ImportRefused, job_config
-from app.learning.colab_job import _ID, JobSpec
+from app.learning.colab_job import _ID, CODE_PATHS, JobSpec
 from app.learning.colab_vm import CARD, WEIGHTS
-from app.learning.lifecycle import LifecycleRefused, ModelLifecycle
+from app.learning.lifecycle import DatasetStore, LifecycleRefused, ModelLifecycle
 from app.learning.trainer import ADAPTER_MODULE, train
 from app.prediction.card import ModelCard
-from app.storage.registry import UnknownSubject, split_ref
+from app.storage.db import connect, migrate
+from app.storage.registry import ArtifactRegistry, UnknownSubject, split_ref
 
-__all__ = ["CARD", "WEIGHTS", "DiskModelArtifacts", "LocalTrainingRefused", "train_and_register"]
+__all__ = [
+    "CARD",
+    "WEIGHTS",
+    "DiskModelArtifacts",
+    "LocalTrainingRefused",
+    "app_module_files",
+    "main",
+    "read_rows",
+    "running_commit",
+    "train_and_register",
+]
 
 _NAME = re.compile(_ID)
 _DEVICES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"{d}{i}" for d in ("COM", "LPT")
@@ -118,6 +133,68 @@ def _check_inputs(job: JobSpec, data: bytes, lifecycle: ModelLifecycle, *, datas
                                    " dataset_hash")  # fmt: skip
 
 
+def read_rows(data: bytes) -> list[Any]:
+    """The export's rows, one JSON value per newline-terminated line. Not `str.splitlines`,
+    which also breaks on U+2028, U+2029 and U+0085: `ensure_ascii=False` leaves those raw in
+    a row's text."""
+    rows = []
+    for n, line in enumerate(data.split(b"\n"), start=1):
+        if not line.strip():
+            continue
+        try:
+            rows.append(json.loads(line))
+        except ValueError as exc:  # JSONDecodeError and UnicodeDecodeError
+            raise LocalTrainingRefused(f"the export's row {n} is not JSON: {exc}") from None
+    return rows
+
+
+def app_module_files() -> list[Path]:
+    """The source file of every `app` module imported so far."""
+    found = []
+    for name, mod in list(sys.modules.items()):
+        source = getattr(mod, "__file__", None)
+        if (name == "app" or name.startswith("app.")) and isinstance(source, str):
+            found.append(Path(source))
+    return found
+
+
+def running_commit(repo: Path, *, files: list[Path] | None = None) -> str:
+    """The commit this process runs: `repo`'s HEAD, refused unless
+    - `repo` is the checkout's top level (git reads pathspecs relative to `-C`, so a
+      subdirectory would check nothing);
+    - the checkout is clean in the code paths (`colab_job.CODE_PATHS`, untracked included);
+    - every imported `app` module (`files`, default `app_module_files()`) is a file git
+      tracks in this checkout: not another checkout, not an ignored `.pyd` or `build/` copy.
+    Residuals, not seen: edits, a checkout or a stash after the import; a stale `.pyc`
+    whose header matches its source; third-party code shadowed through cwd or PYTHONPATH
+    (the card records the lightgbm and numpy versions it ran)."""
+    git = shutil.which("git")
+    if git is None:
+        raise LocalTrainingRefused("git is not on PATH")
+    root = repo.resolve()
+
+    def run(*args: str) -> str:
+        done = subprocess.run([git, "-C", str(root), *args], capture_output=True, text=True)
+        if done.returncode != 0:
+            raise LocalTrainingRefused(f"git {args[0]} failed: {done.stderr.strip()[-300:]}")
+        return done.stdout
+
+    top = Path(run("rev-parse", "--show-toplevel").strip()).resolve()
+    if top != root:
+        raise LocalTrainingRefused(f"{repo} is not the checkout's top level {top}")
+    status = run("status", "--porcelain", "--untracked-files=all", "--", *CODE_PATHS)
+    if status.strip():
+        raise LocalTrainingRefused(f"the checkout is not clean in {', '.join(CODE_PATHS)}:"
+                                   f" {status.strip()[:300]}")  # fmt: skip
+    tracked = set(run("ls-files", "-z", "--", *CODE_PATHS).split("\0")) - {""}
+    for f in app_module_files() if files is None else files:
+        path = f.resolve()
+        rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else None
+        if rel not in tracked:
+            raise LocalTrainingRefused(f"the running module {f} is not a tracked file of {root}")
+    return run("rev-parse", "HEAD").strip()
+
+
 def train_and_register(
     job: JobSpec,
     export: Path,
@@ -144,7 +221,7 @@ def train_and_register(
     _check_inputs(job, data, lifecycle, dataset_ref=dataset_ref, code_commit=code_commit)
     try:
         config = job_config(job)
-        rows = [json.loads(line) for line in data.decode("utf-8").splitlines() if line]
+        rows = read_rows(data)
         model = train(rows, config, fold=job.fold, dataset_ref=dataset_ref,
                       code_commit=code_commit)  # fmt: skip
     except (ImportRefused, ValueError, KeyError, TypeError, lgb.basic.LightGBMError) as exc:
@@ -166,3 +243,44 @@ def train_and_register(
             raise LocalTrainingRefused(f"the candidate is refused: {exc}") from None
         raise
     return card
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m app.learning.local_training")
+    parser.add_argument("job", type=Path, help="the pinned job spec (colab_job.JobSpec)")
+    parser.add_argument("--export", type=Path, required=True)
+    parser.add_argument("--dataset-ref", required=True)
+    parser.add_argument("--db", type=Path, required=True)
+    parser.add_argument("--repo", type=Path, default=Path("."))
+    parser.add_argument("--artifacts", type=Path, default=Path("models"))
+    parser.add_argument("--evidence", action="append", default=[])
+    args = parser.parse_args(argv)
+    try:
+        job = JobSpec.model_validate_json(args.job.read_bytes())
+    except (OSError, ValueError) as exc:
+        print(f"REFUSED: {args.job} is not a valid job spec: {exc}", file=sys.stderr)
+        return 2
+    try:
+        commit = running_commit(args.repo)  # before the DB is created or migrated
+    except LocalTrainingRefused as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return 2
+    conn = connect(args.db)
+    try:
+        migrate(conn)
+        lifecycle = ModelLifecycle(conn, ArtifactRegistry(conn), DatasetStore(conn))
+        card = train_and_register(job, args.export, dataset_ref=args.dataset_ref,
+                                  code_commit=commit, lifecycle=lifecycle,
+                                  artifacts=args.artifacts,
+                                  evidence_refs=args.evidence)  # fmt: skip
+    except LocalTrainingRefused as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return 2
+    finally:
+        conn.close()
+    print(f"registered candidate {card.ref} ({card.content_hash})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
