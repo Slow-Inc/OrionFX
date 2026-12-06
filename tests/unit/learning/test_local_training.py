@@ -492,7 +492,7 @@ def test_an_interrupt_after_registration_keeps_the_registered_files(
     assert DiskModelArtifacts(tmp_path / "models").files("m04-lgbm", "1") is not None
 
 
-def test_a_certified_policy_can_promote_it_to_shadow_and_demo(
+def test_the_lifecycle_can_promote_it_to_shadow_and_demo_as_autonomy_does(
     conn: sqlite3.Connection, tmp_path: Path
 ) -> None:
     """As `Autonomy` does (autonomy.py, one call with all of `policy.modes`): a SHADOW-only
@@ -504,7 +504,7 @@ def test_a_certified_policy_can_promote_it_to_shadow_and_demo(
     life.promote("m04-lgbm", "1", modes=[Mode.SHADOW, Mode.DEMO], evidence_refs=["e:1"],
                  policy_ref="policy:p@1", approved_by=SYSTEM_ACTOR,
                  approval_ref="autonomy:p@1")  # fmt: skip
-    with pytest.raises(LifecycleRefused):
+    with pytest.raises(LifecycleRefused, match="does not support"):
         life.promote("m04-lgbm", "1", modes=[Mode.LIVE], evidence_refs=["e:1"],
                      policy_ref="policy:p@1", approved_by=OWNER_ACTOR,
                      approval_ref="owner:1")  # fmt: skip
