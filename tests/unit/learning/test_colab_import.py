@@ -201,3 +201,28 @@ def test_the_fold_is_non_negative_and_bound_into_the_returned_manifest() -> None
     with pytest.raises(ValidationError):
         _job(fold=-1)
     assert colab_vm.binding(_job(fold=2).model_dump(mode="json"))["fold"] == 2
+
+
+def test_hostile_temperatures_and_texts_are_refused_as_imports() -> None:
+    for t in ("0", "-1", "NaN", "sNaN", "Infinity"):
+        with pytest.raises(ImportRefused, match="temperature"):
+            _card(_edited({"temperature": t}))
+    w = json.loads(_model().weights)
+    lone = [{**w["boosters"][0], "model": "tree\ud800"}, *w["boosters"][1:]]
+    with pytest.raises(ImportRefused, match="booster seed 1"):
+        _card(_edited({"boosters": lone}))
+
+
+def test_the_training_records_seeds_must_be_the_configs() -> None:
+    w = json.loads(_model().weights)
+    with pytest.raises(ImportRefused, match="job's config"):
+        _card(_edited({"training": {**w["training"], "seeds": [3, 2, 1]}}))
+
+
+def test_too_few_rows_to_split_is_named_as_such() -> None:
+    rows = training_rows.rows()
+    train_rows = [r for r in rows if training_rows.part(r) == "train"][:1]
+    cal = [r for r in rows if training_rows.part(r) == "validation"]
+    with pytest.raises(ImportRefused, match="cannot split"):
+        trusted_card(_model().weights, train_rows + cal, job=_job(), dataset_ref=D_REF,
+                     evidence_refs=REFS)  # fmt: skip

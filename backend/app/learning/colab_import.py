@@ -127,7 +127,11 @@ def _boosters(w: dict[str, Any], config: LightGBMConfig) -> tuple[lgb.Booster, .
     out = []
     for b in listed:
         seed, text = b.get("seed"), b.get("model")
-        if not isinstance(text, str) or sha256_ref(text.encode()) != b.get("sha256"):
+        try:
+            digest = sha256_ref(text.encode()) if isinstance(text, str) else None
+        except UnicodeError:
+            digest = None
+        if digest is None or digest != b.get("sha256"):
             raise ImportRefused(f"booster seed {seed} is not the one its hash names")
         try:
             booster = lgb.Booster(model_str=text)
@@ -144,10 +148,10 @@ def _boosters(w: dict[str, Any], config: LightGBMConfig) -> tuple[lgb.Booster, .
 def _temperature(w: dict[str, Any]) -> float:
     raw = w.get("temperature")
     try:
-        if not isinstance(raw, str):
+        if not isinstance(raw, str) or not Decimal(raw).is_finite():
             raise TypeError
         t = float(Decimal(raw))
-    except (TypeError, InvalidOperation):
+    except (TypeError, ValueError, InvalidOperation):
         raise ImportRefused(f"the temperature {raw!r} is not a decimal string") from None
     if not (math.isfinite(t) and t > 0):
         raise ImportRefused(f"a bad temperature {t}")
@@ -196,6 +200,10 @@ def trusted_card(
         raise
     except trainer.LeakSuspected as exc:
         raise ImportRefused(f"the leak checks refuse the job's rows: {exc}") from None
+    except trainer.TrainingRefused as exc:
+        raise ImportRefused(
+            f"the fold's train rows cannot split for early stopping: {exc}"
+        ) from None
     except (ValueError, KeyError, TypeError) as exc:
         raise ImportRefused(f"the dataset rows do not read as the job's config: {exc}") from None
     w_cal = uniqueness(cal.start, cal.end)
