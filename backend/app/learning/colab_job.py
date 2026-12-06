@@ -94,6 +94,9 @@ class JobSpec(ContractModel):
     code_hash: Sha256Ref | None = None
     """sha256 of `code.tar`. `build_bundle` sets it; a bundled job must carry it."""
     seeds: list[int] = Field(min_length=1)
+    fold: int = Field(default=0, ge=0)
+    """The walk-forward fold of the export to train on (its train window) and calibrate on
+    (its test window). Pinned here so the VM cannot choose it (#159)."""
     entrypoint: str = Field(
         default="app.learning.colab_stub", pattern=r"^app(\.[a-z_][a-z0-9_]*)+$"
     )

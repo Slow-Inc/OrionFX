@@ -1,0 +1,160 @@
+"""A Colab-trained model's card is rebuilt by trusted local code (#159): from the verified
+weights, the job as the local `run.json` records it, and the pinned dataset, never from
+the VM's card. The validation metrics, cutoff, feature ranges and calibration are
+recomputed here; the config, seeds, fold and commit must be the job's."""
+
+import functools
+import json
+from datetime import datetime, timedelta
+from typing import Any
+
+import pytest
+from tests.support import training_rows
+from tests.support.training_rows import TINY
+
+from app.core.contracts import canonical_json, sha256_ref
+from app.core.enums import Mode
+from app.learning.colab_import import ImportRefused, trusted_card
+from app.learning.colab_job import JobSpec
+from app.learning.trainer import TrainedModel, adapter_hash, train
+from app.prediction.adapters import lightgbm_native
+
+D_REF = training_rows.DATASET_REF
+REFS = [f"dataset:{D_REF}"]
+COMMIT = "a" * 40
+
+
+@functools.cache
+def _model() -> TrainedModel:
+    return train(training_rows.rows(), TINY, dataset_ref=D_REF, code_commit=COMMIT)
+
+
+def _job(**change: Any) -> JobSpec:
+    config = {k: v for k, v in TINY.as_json.items() if k != "seeds"}
+    fields: dict[str, Any] = {
+        "job_id": "j1", "protocol_hash": "sha256:" + "0" * 64, "config": config,
+        "dataset_path": "dataset.jsonl", "dataset_hash": "sha256:" + "1" * 64,
+        "code_sha": COMMIT, "seeds": TINY.seeds, "model_id": "m04-lgbm", "model_version": "1",
+        "fold": 0,
+    }  # fmt: skip
+    fields.update(change)
+    return JobSpec(**fields)
+
+
+def _card(weights: bytes, job: JobSpec | None = None, **kw: Any) -> Any:
+    args: dict[str, Any] = {"job": job or _job(), "dataset_ref": D_REF, "evidence_refs": REFS}
+    args.update(kw)
+    return trusted_card(weights, training_rows.rows(), **args)
+
+
+def _edited(change: dict[str, Any]) -> bytes:
+    w = json.loads(_model().weights)
+    w.update(change)
+    return canonical_json(w)
+
+
+def test_the_rebuilt_card_is_the_trainers_own_card_limited_to_shadow() -> None:
+    model = _model()
+    expected = model.card(model_id="m04-lgbm", model_version="1", evidence_refs=REFS)
+    card = _card(model.weights)
+    assert card == expected.model_copy(update={"supported_modes": [Mode.SHADOW]})
+    assert card.artifact_hash == adapter_hash() and card.calibrated
+    assert card.weights_hash == sha256_ref(model.weights)
+    lightgbm_native.build(card, model.weights)  # the adapter accepts the pair
+
+
+def test_the_dataset_commit_and_fold_are_the_jobs() -> None:
+    weights = _model().weights
+    with pytest.raises(ImportRefused, match="dataset"):
+        _card(weights, dataset_ref="other@1")
+    with pytest.raises(ImportRefused, match="commit"):
+        _card(weights, _job(code_sha="b" * 40))
+    with pytest.raises(ImportRefused, match="fold"):
+        _card(weights, _job(fold=1))
+
+
+def test_the_config_and_seeds_are_the_jobs_not_only_self_consistent() -> None:
+    """A VM may not train another config than the job pinned, even a self-consistent one."""
+    weights = _model().weights
+    with pytest.raises(ImportRefused, match="job's config"):
+        _card(weights, _job(config={**_job().config, "num_leaves": 9}))
+    with pytest.raises(ImportRefused, match="job's config"):
+        _card(weights, _job(seeds=[1, 2]))
+
+
+def test_a_cutoff_earlier_than_the_labels_read_is_refused() -> None:
+    """A VM that understates the cutoff would let `predict` score rows it trained on."""
+    w = json.loads(_model().weights)
+    early = datetime.fromisoformat(w["training_cutoff"]) - timedelta(days=1)
+    with pytest.raises(ImportRefused, match="latest label read"):
+        _card(_edited({"training_cutoff": early.isoformat()}))
+
+
+def test_a_temperature_the_calibration_slice_does_not_give_is_refused() -> None:
+    w = json.loads(_model().weights)
+    with pytest.raises(ImportRefused, match="calibration slice"):
+        _card(_edited({"temperature": repr(float(w["temperature"]) * 1.5)}))
+    with pytest.raises(ImportRefused, match="temperature"):
+        _card(_edited({"temperature": True}))
+
+
+def test_a_temperature_off_by_float_noise_is_accepted() -> None:
+    """The VM's BLAS or CPU may land the golden-section search a hair away; the loss at
+    that temperature is the same to well within LOSS_EPSILON."""
+    w = json.loads(_model().weights)
+    noisy = _edited({"temperature": repr(float(w["temperature"]) * (1 + 1e-7))})
+    assert _card(noisy).weights_hash == sha256_ref(noisy)
+
+
+def test_a_config_that_is_not_the_one_its_hash_names_is_refused() -> None:
+    w = json.loads(_model().weights)
+    with pytest.raises(ImportRefused, match="hash names"):
+        _card(_edited({"config": {**w["config"], "num_leaves": 9}}))
+
+
+def test_a_booster_that_is_not_the_one_its_hash_names_is_refused() -> None:
+    w = json.loads(_model().weights)
+    b = [dict(x) for x in w["boosters"]]
+    b[0]["model"] = b[0]["model"].replace("tree\n", "tree\n\n", 1)
+    with pytest.raises(ImportRefused, match="booster seed 1"):
+        _card(_edited({"boosters": b}))
+
+
+def test_a_booster_of_another_shape_is_refused_before_it_scores() -> None:
+    """Checked right after parsing: a booster over other features never predicts here."""
+    other = train(training_rows.rows(), training_rows.CROSS_TINY.model_copy(
+        update={"features": training_rows.FEATURES[:1]}), dataset_ref=D_REF,
+        code_commit=COMMIT)  # fmt: skip
+    b = [dict(x) for x in json.loads(_model().weights)["boosters"]]
+    alien = json.loads(other.weights)["boosters"][0]["model"]
+    b[0] = {**b[0], "model": alien, "sha256": sha256_ref(alien.encode())}
+    with pytest.raises(ImportRefused, match="does not score 3 classes"):
+        _card(_edited({"boosters": b}))
+
+
+def test_malformed_weights_are_refused_as_imports() -> None:
+    with pytest.raises(ImportRefused, match="not JSON"):
+        _card(b"\x80\x04not json")
+    with pytest.raises(ImportRefused, match="booster"):
+        _card(_edited({"boosters": ["x", "y", "z"]}))
+    with pytest.raises(ImportRefused, match="booster seed 1"):
+        w = json.loads(_model().weights)
+        bad = [{**w["boosters"][0], "model": "garbage", "sha256": sha256_ref(b"garbage")},
+               *w["boosters"][1:]]  # fmt: skip
+        _card(_edited({"boosters": bad}))
+
+
+def test_seeds_must_be_the_configs() -> None:
+    w = json.loads(_model().weights)
+    with pytest.raises(ImportRefused, match="seed"):
+        _card(_edited({"boosters": w["boosters"][:2]}))
+
+
+def test_the_leak_checks_run_as_in_training() -> None:
+    """`train` refuses a feature that predicts the label almost perfectly; so does this."""
+    rows = training_rows.rows()
+    leaky = [{**r, "features": {**r["features"], training_rows.FEATURES[1]: {
+        "UP": "1", "DOWN": "-1", "FLAT": "0"}[r["barrier_labels"]["H1x1"]["outcome"]]}}
+        for r in rows]  # fmt: skip
+    with pytest.raises(ImportRefused, match="leak"):
+        trusted_card(_model().weights, leaky, job=_job(), dataset_ref=D_REF, evidence_refs=REFS)
