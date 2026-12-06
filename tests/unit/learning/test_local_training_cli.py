@@ -237,7 +237,7 @@ def test_a_module_hidden_from_git_status_is_compared_by_content(tmp_path: Path, 
     _git(repo, "update-index", flag, "backend/app/__init__.py")
     init.write_text("changed = True\n", encoding="utf-8")
     assert _git(repo, "status", "--porcelain") == ""
-    with pytest.raises(LocalTrainingRefused, match="not HEAD's"):
+    with pytest.raises(LocalTrainingRefused, match=r"__init__.py is not HEAD's"):
         running_commit(repo, files=[init])
 
 
@@ -255,3 +255,19 @@ def test_the_cli_checks_the_repo_it_is_given(
     monkeypatch.setattr(module, "running_commit", record)
     assert main([*_inputs(tmp_path, "c" * 40), *extra]) == 2
     assert seen == [Path(expected)]
+
+
+def test_a_hidden_edit_to_a_code_path_that_is_not_imported_is_refused(tmp_path: Path) -> None:
+    """Every tracked file in the code paths is hashed, not only the imported modules."""
+    repo = _repo(tmp_path)
+    _git(repo, "update-index", "--assume-unchanged", "uv.lock")
+    (repo / "uv.lock").write_text("changed", encoding="utf-8")
+    assert _git(repo, "status", "--porcelain") == ""
+    with pytest.raises(LocalTrainingRefused, match=r"uv\.lock is not HEAD's"):
+        running_commit(repo, files=[repo / "backend" / "app" / "__init__.py"])
+
+
+def test_no_running_modules_is_refused(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    with pytest.raises(LocalTrainingRefused, match="no app module"):
+        running_commit(repo, files=[])

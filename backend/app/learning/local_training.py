@@ -165,8 +165,8 @@ def running_commit(repo: Path, *, files: list[Path] | None = None) -> str:
     - the checkout is clean in the code paths (`colab_job.CODE_PATHS`, untracked included);
     - every imported `app` module (`files`, default `app_module_files()`) is a file of
       HEAD's tree in this checkout (not another checkout, not an ignored `.pyd` or `build/`
-      copy) whose bytes hash to HEAD's blob (`git status` hides a file marked
-      assume-unchanged or skip-worktree).
+      copy), and every tracked file of the code paths hashes to HEAD's blob (`git status`
+      hides a file marked assume-unchanged or skip-worktree).
     Residuals, not seen: edits, a checkout or a stash after the import; an `app` module
     first imported after this check (none on the training path today, which imports at
     module load); a stale `.pyc`
@@ -196,18 +196,19 @@ def running_commit(repo: Path, *, files: list[Path] | None = None) -> str:
         if entry:
             meta, path_text = entry.split("\t", 1)
             blobs[path_text] = meta.split()[2]
-    rels = []
-    for f in app_module_files() if files is None else files:
+    modules = app_module_files() if files is None else files
+    if not modules:
+        raise LocalTrainingRefused("no app module is running: nothing to bind")
+    for f in modules:
         path = f.resolve()
         rel = path.relative_to(root).as_posix() if path.is_relative_to(root) else None
         if rel is None or rel not in blobs:
             raise LocalTrainingRefused(f"the running module {f} is not a tracked file of {root}")
-        rels.append(rel)
-    if rels:
-        hashed = run("hash-object", "--", *rels).split()
-        for rel, blob in zip(rels, hashed, strict=True):
-            if blobs[rel] != blob:
-                raise LocalTrainingRefused(f"the running module {rel} is not HEAD's")
+    rels = sorted(blobs)  # every tracked file of the code paths, imported or not
+    hashed = run("hash-object", "--", *rels).split()
+    for rel, blob in zip(rels, hashed, strict=True):
+        if blobs[rel] != blob:
+            raise LocalTrainingRefused(f"{rel} is not HEAD's")
     return head
 
 
