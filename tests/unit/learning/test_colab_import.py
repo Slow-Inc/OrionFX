@@ -116,7 +116,7 @@ def test_a_booster_that_is_not_the_one_its_hash_names_is_refused() -> None:
     w = json.loads(_model().weights)
     b = [dict(x) for x in w["boosters"]]
     b[0]["model"] = b[0]["model"].replace("tree\n", "tree\n\n", 1)
-    with pytest.raises(ImportRefused, match="booster seed 1"):
+    with pytest.raises(ImportRefused, match="booster seed 1 is not the one its hash names"):
         _card(_edited({"boosters": b}))
 
 
@@ -137,7 +137,7 @@ def test_malformed_weights_are_refused_as_imports() -> None:
         _card(b"\x80\x04not json")
     with pytest.raises(ImportRefused, match="booster"):
         _card(_edited({"boosters": ["x", "y", "z"]}))
-    with pytest.raises(ImportRefused, match="booster seed 1"):
+    with pytest.raises(ImportRefused, match="booster seed 1 does not parse"):
         w = json.loads(_model().weights)
         bad = [{**w["boosters"][0], "model": "garbage", "sha256": sha256_ref(b"garbage")},
                *w["boosters"][1:]]  # fmt: skip
@@ -209,7 +209,7 @@ def test_hostile_temperatures_and_texts_are_refused_as_imports() -> None:
             _card(_edited({"temperature": t}))
     w = json.loads(_model().weights)
     lone = [{**w["boosters"][0], "model": "tree\ud800"}, *w["boosters"][1:]]
-    with pytest.raises(ImportRefused, match="booster seed 1"):
+    with pytest.raises(ImportRefused, match="booster seed 1 is not the one its hash names"):
         _card(_edited({"boosters": lone}))
 
 
@@ -285,3 +285,12 @@ def test_a_booster_with_more_rounds_than_the_config_is_refused() -> None:
     job = _job(config={**_job().config, "num_boost_round": 20})
     with pytest.raises(ImportRefused, match="more trees"):
         _card(canonical_json({**w, "boosters": b}), job)
+
+
+def test_an_empty_booster_text_is_refused_as_an_import() -> None:
+    """OpenCode round 5 on #241 expected a plain ValueError; lightgbm 4.7 raises
+    LightGBMError, so this pins that it stays an ImportRefused."""
+    w = json.loads(_model().weights)
+    b = [{**w["boosters"][0], "model": "", "sha256": sha256_ref(b"")}, *w["boosters"][1:]]
+    with pytest.raises(ImportRefused, match="booster seed 1 does not parse"):
+        _card(_edited({"boosters": b}))
